@@ -108,3 +108,59 @@ export async function apiForgotPassword(email: string): Promise<{ message: strin
   });
   return parseApiResponse<{ message: string }>(res);
 }
+
+export interface OtpStatus {
+  provider: string;
+  configured: boolean;
+  sender_configured: boolean;
+  otp_length: number;
+  otp_ttl_minutes: number;
+  resend_cooldown_seconds: number;
+  max_attempts: number;
+}
+
+export interface OtpRequestResult {
+  message: string;
+  delivery_status: "sent" | "unconfigured" | "suppressed";
+  expires_in_seconds: number;
+  resend_after_seconds: number;
+}
+
+export interface OtpVerifyResult {
+  verified: boolean;
+  purpose: "login" | "verify_email" | "password_reset";
+  message: string;
+  auth: AuthTokenResponse | null;
+  reset_token: string | null;
+}
+
+export async function apiGetOtpStatus(): Promise<OtpStatus> {
+  const res = await fetch("/api/v1/auth/otp/status", { cache: "no-store" });
+  return parseApiResponse<OtpStatus>(res);
+}
+
+export async function apiRequestEmailOtp(input: {
+  email: string;
+  purpose: "login" | "verify_email" | "password_reset";
+}): Promise<OtpRequestResult> {
+  const res = await fetch("/api/v1/auth/otp/request", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return parseApiResponse<OtpRequestResult>(res);
+}
+
+export async function apiVerifyEmailOtp(input: {
+  email: string;
+  code: string;
+  purpose: "login" | "verify_email" | "password_reset";
+}): Promise<OtpVerifyResult> {
+  const res = await fetch("/api/v1/auth/otp/verify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ ...input, device_type: "web", device_name: "Web ERP Browser" }),
+  });
+  return parseApiResponse<OtpVerifyResult>(res);
+}

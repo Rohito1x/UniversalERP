@@ -65,6 +65,19 @@ class Settings(BaseSettings):
     argon2_memory_cost_kib: int = Field(default=65536, ge=8192, le=524288)
     argon2_parallelism: int = Field(default=2, ge=1, le=8)
 
+    # Brevo transactional email & Email OTP authentication
+    brevo_api_key: SecretStr | None = None
+    brevo_api_url: str = "https://api.brevo.com/v3/smtp/email"
+    brevo_sender_email: str | None = None
+    brevo_sender_name: str = "Universal ERP SaaS"
+    brevo_timeout_seconds: float = Field(default=10.0, ge=1.0, le=30.0)
+    otp_code_length: int = Field(default=6, ge=6, le=8)
+    otp_ttl_minutes: int = Field(default=10, ge=1, le=30)
+    otp_max_attempts: int = Field(default=5, ge=1, le=10)
+    otp_resend_cooldown_seconds: int = Field(default=60, ge=10, le=300)
+    otp_rate_limit_max_requests: int = Field(default=5, ge=1, le=50)
+    otp_rate_limit_window_seconds: int = Field(default=300, ge=30, le=3600)
+
     # Nepal-first global defaults
     default_country_code: str = "NP"
     default_currency_code: str = "NPR"

@@ -264,3 +264,66 @@ def mfa_disable(
         code=payload.code,
     )
     return MessageResponse(message="Multi-factor authentication disabled.")
+
+
+# --- Brevo Email OTP Authentication ---
+from app.auth.otp_service import (  # noqa: E402
+    OtpRequestPayload,
+    OtpRequestResponse,
+    OtpStatusResponse,
+    OtpVerifyPayload,
+    OtpVerifyResponse,
+    get_brevo_otp_status,
+    request_email_otp,
+    verify_email_otp,
+)
+
+
+@router.get(
+    "/otp/status",
+    response_model=OtpStatusResponse,
+    summary="Return non-secret Brevo Email OTP configuration status",
+)
+def otp_status() -> OtpStatusResponse:
+    return get_brevo_otp_status()
+
+
+@router.post(
+    "/otp/request",
+    response_model=OtpRequestResponse,
+    summary="Request a single-use numeric email OTP delivered via Brevo",
+)
+def otp_request(
+    payload: OtpRequestPayload,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+) -> OtpRequestResponse:
+    return request_email_otp(
+        db,
+        email=str(payload.email),
+        purpose=payload.purpose,
+        ip_address=get_client_ip(request),
+        user_agent=request.headers.get("User-Agent"),
+    )
+
+
+@router.post(
+    "/otp/verify",
+    response_model=OtpVerifyResponse,
+    summary="Verify a Brevo email OTP for sign-in, email verification, or password reset",
+)
+def otp_verify(
+    payload: OtpVerifyPayload,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> OtpVerifyResponse:
+    result, raw_refresh = verify_email_otp(
+        db,
+        payload=payload,
+        ip_address=get_client_ip(request),
+        user_agent=request.headers.get("User-Agent"),
+    )
+    if raw_refresh is not None:
+        _set_refresh_cookie(response, raw_refresh)
+    return result

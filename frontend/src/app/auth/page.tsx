@@ -2,19 +2,23 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
 import { useAuth } from "@/lib/auth-provider";
 import {
   apiForgotPassword,
+  apiGetOtpStatus,
   apiRegister,
+  apiRequestEmailOtp,
   apiVerifyEmail,
+  apiVerifyEmailOtp,
   ApiRequestError,
+  type OtpStatus,
 } from "@/services/auth-api";
 
-type Tab = "login" | "register" | "verify" | "forgot";
+type Tab = "login" | "otp" | "register" | "verify" | "forgot";
 
 const loginSchema = z.object({
   email: z.string().email("Enter a valid email address."),
@@ -44,11 +48,94 @@ const forgotSchema = z.object({
 
 export default function AuthPage() {
   const router = useRouter();
-  const { user, login } = useAuth();
+  const { user, login, verifyOtpLogin } = useAuth();
   const [tab, setTab] = useState<Tab>("login");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [needsMfa, setNeedsMfa] = useState(false);
+  const [otpStatus, setOtpStatus] = useState<OtpStatus | null>(null);
+  const [otpEmail, setOtpEmail] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [otpPurpose, setOtpPurpose] = useState<"login" | "verify_email">("login");
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpBusy, setOtpBusy] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    void apiGetOtpStatus()
+      .then(setOtpStatus)
+      .catch(() => setOtpStatus(null));
+  }, []);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setInterval(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearInterval(timer);
+  }, [cooldown]);
+
+  const handleSendOtp = async () => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    if (!otpEmail.includes("@")) {
+      setErrorMsg("Enter a valid email address.");
+      return;
+    }
+    setOtpBusy(true);
+    try {
+      const res = await apiRequestEmailOtp({ email: otpEmail.trim(), purpose: otpPurpose });
+      if (res.delivery_status === "unconfigured") {
+        setErrorMsg(res.message);
+      } else {
+        setOtpSent(true);
+        setCooldown(res.resend_after_seconds);
+        setSuccessMsg(res.message);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to send OTP.");
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    if (!/^\d{6,8}$/.test(otpCode.trim())) {
+      setErrorMsg("Enter the numeric verification code from your email.");
+      return;
+    }
+    setOtpBusy(true);
+    try {
+      if (otpPurpose === "verify_email") {
+        const res = await apiVerifyEmailOtp({
+          email: otpEmail.trim(),
+          code: otpCode.trim(),
+          purpose: "verify_email",
+        });
+        setSuccessMsg(res.message);
+        setOtpCode("");
+      } else {
+        const { tokens, platforms } = await verifyOtpLogin({
+          email: otpEmail.trim(),
+          code: otpCode.trim(),
+        });
+        setSuccessMsg(`Signed in as ${tokens.user.full_name}.`);
+        if (platforms.length === 1 && platforms[0]) {
+          router.push(platforms[0].platform.dashboard_route || "/dashboard");
+        } else if (platforms.length > 1) {
+          router.push("/select-platform");
+        } else if (tokens.user.is_platform_admin) {
+          router.push("/super-admin");
+        } else {
+          router.push("/onboarding");
+        }
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "OTP verification failed.");
+    } finally {
+      setOtpBusy(false);
+    }
+  };
 
   const loginForm = useForm<z.infer<typeof loginSchema>>({ resolver: zodResolver(loginSchema) });
   const regForm = useForm<z.infer<typeof registerSchema>>({
@@ -159,6 +246,7 @@ export default function AuthPage() {
           {(
             [
               ["login", "Sign In"],
+              ["otp", "Email OTP"],
               ["register", "Register"],
               ["verify", "Verify Email"],
               ["forgot", "Forgot Password"],
@@ -344,6 +432,95 @@ export default function AuthPage() {
               Verify Email
             </button>
           </form>
+        ) : null}
+
+        {tab === "otp" ? (
+          <div className="mt-5 space-y-4">
+            {otpStatus && !otpStatus.configured ? (
+              <div
+                className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900"
+              >
+                Brevo email delivery is not configured yet. Add <code>BREVO_API_KEY</code> and{" "}
+                <code>BREVO_SENDER_EMAIL</code> to your server <code>.env</code> and restart the
+                backend to send live OTP emails.
+              </div>
+            ) : null}
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setOtpPurpose("login")}
+                className={`rounded-md border px-3 py-1 text-xs font-medium ${
+                  otpPurpose === "login" ? "border-blue-600 bg-blue-50 text-blue-700" : ""
+                }`}
+              >
+                Sign In with OTP
+              </button>
+              <button
+                type="button"
+                onClick={() => setOtpPurpose("verify_email")}
+                className={`rounded-md border px-3 py-1 text-xs font-medium ${
+                  otpPurpose === "verify_email" ? "border-blue-600 bg-blue-50 text-blue-700" : ""
+                }`}
+              >
+                Verify Email
+              </button>
+            </div>
+
+            <label className="block text-sm">
+              <span className="font-medium">Email address</span>
+              <input
+                type="email"
+                value={otpEmail}
+                onChange={(e) => setOtpEmail(e.target.value)}
+                className="mt-1 w-full rounded-lg border bg-transparent px-3 py-2 text-sm"
+                placeholder="owner@business.com"
+              />
+            </label>
+
+            <button
+              type="button"
+              disabled={otpBusy || cooldown > 0}
+              onClick={() => void handleSendOtp()}
+              className="w-full rounded-lg border py-2 text-sm font-semibold disabled:opacity-60"
+              style={{ borderColor: "var(--tenant-border)" }}
+            >
+              {cooldown > 0
+                ? `Resend OTP in ${cooldown}s`
+                : otpSent
+                  ? "Resend OTP Code"
+                  : "Send OTP Code via Brevo"}
+            </button>
+
+            <label className="block text-sm">
+              <span className="font-medium">
+                {otpStatus ? `${otpStatus.otp_length}-digit` : "6-digit"} Verification Code
+              </span>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={8}
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ""))}
+                className="mt-1 w-full rounded-lg border bg-transparent px-3 py-2 text-center font-mono text-lg tracking-[0.4em]"
+                placeholder="000000"
+              />
+            </label>
+
+            <button
+              type="button"
+              disabled={otpBusy || otpCode.length < 6}
+              onClick={() => void handleVerifyOtp()}
+              className="w-full rounded-lg py-2.5 text-sm font-semibold disabled:opacity-60"
+              style={{
+                backgroundColor: "var(--tenant-primary)",
+                color: "var(--tenant-primary-foreground)",
+              }}
+            >
+              {otpPurpose === "verify_email" ? "Verify Email Code" : "Verify & Sign In"}
+            </button>
+          </div>
         ) : null}
 
         {tab === "forgot" ? (

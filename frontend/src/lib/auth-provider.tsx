@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { apiLogin, apiLogout, apiRefreshCookie } from "@/services/auth-api";
+import { apiLogin, apiLogout, apiRefreshCookie, apiVerifyEmailOtp } from "@/services/auth-api";
 import { apiListMyTenants, apiSwitchTenant } from "@/services/branding-api";
 import {
   apiGetPlatformContext,
@@ -35,6 +35,10 @@ interface AuthContextValue {
   platformContext: PlatformContext | null;
   isLoading: boolean;
   login: (input: { email: string; password: string; totp_code?: string }) => Promise<{
+    tokens: AuthTokenResponse;
+    platforms: UserPlatformMembership[];
+  }>;
+  verifyOtpLogin: (input: { email: string; code: string }) => Promise<{
     tokens: AuthTokenResponse;
     platforms: UserPlatformMembership[];
   }>;
@@ -146,6 +150,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [queryClient, loadTenants],
   );
 
+  const verifyOtpLogin = useCallback(
+    async (input: { email: string; code: string }) => {
+      const result = await apiVerifyEmailOtp({ ...input, purpose: "login" });
+      if (!result.auth) {
+        throw new Error(result.message || "OTP sign-in did not return session tokens.");
+      }
+      const tokens = result.auth;
+      queryClient.clear();
+      setAccessToken(tokens.access_token);
+      setUser(tokens.user);
+      setActiveTenantId(tokens.active_tenant_id);
+      const { platforms: platList } = await loadTenants(
+        tokens.access_token,
+        tokens.active_tenant_id,
+      );
+      return { tokens, platforms: platList };
+    },
+    [queryClient, loadTenants],
+  );
+
   const logout = useCallback(async () => {
     try {
       await apiLogout(accessToken);
@@ -229,6 +253,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         platformContext,
         isLoading,
         login,
+        verifyOtpLogin,
         logout,
         refreshSession,
         reloadTenants,
