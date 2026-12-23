@@ -812,6 +812,7 @@ def create_journal_internal(
     actor_user_id: uuid.UUID | None,
     payload: JournalEntryCreate,
     allow_closed_period_override: bool = False,
+    reversal_of_id: uuid.UUID | None = None,
 ) -> JournalEntry:
     """Create (and optionally post) a journal entry within the caller's transaction."""
     if payload.idempotency_key:
@@ -862,6 +863,7 @@ def create_journal_internal(
         total_debit=tot_dr,
         total_credit=tot_cr,
         status="draft",
+        reversal_of_id=reversal_of_id,
         is_recurring=payload.is_recurring,
         recurring_frequency=payload.recurring_frequency,
         created_by=actor_user_id,
@@ -1065,8 +1067,8 @@ def reverse_journal_entry(
             post_immediately=True,
             lines=rev_lines,
         ),
+        reversal_of_id=orig.id,
     )
-    rev_je.reversal_of_id = orig.id
     orig.status = "reversed"
     orig.reversed_by_id = rev_je.id
     session.flush()
