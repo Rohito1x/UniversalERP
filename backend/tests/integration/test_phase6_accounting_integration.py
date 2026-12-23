@@ -76,7 +76,7 @@ def p6_env() -> Generator[Phase6Env]:
         rd = RedisContainer("redis:7-alpine")
         rd.start()
         admin_url = _normalize_url(pg.get_connection_url())
-        redis_url = rd.get_connection_url()
+        redis_url = f"redis://{rd.get_container_host_ip()}:{rd.get_exposed_port(6379)}/0"
 
         admin_engine = create_engine(admin_url, isolation_level="AUTOCOMMIT")
         with admin_engine.connect() as conn:

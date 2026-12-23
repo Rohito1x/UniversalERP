@@ -151,9 +151,7 @@ class UserPlatformAccess(Base):
     platform_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("industry_platforms.id", ondelete="RESTRICT"), nullable=False, index=True
     )
-    access_status: Mapped[str] = mapped_column(
-        String(24), nullable=False, server_default="active"
-    )
+    access_status: Mapped[str] = mapped_column(String(24), nullable=False, server_default="active")
     assigned_by: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

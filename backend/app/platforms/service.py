@@ -171,15 +171,19 @@ def get_primary_platform_for_tenant(
 
 
 def get_allowed_module_keys_for_platform(session: Session, platform_id: uuid.UUID) -> set[str]:
-    rows = session.execute(
-        select(ModuleRegistry.module_key)
-        .join(PlatformModule, PlatformModule.module_id == ModuleRegistry.id)
-        .where(
-            PlatformModule.platform_id == platform_id,
-            PlatformModule.is_enabled.is_(True),
-            ModuleRegistry.is_active.is_(True),
+    rows = (
+        session.execute(
+            select(ModuleRegistry.module_key)
+            .join(PlatformModule, PlatformModule.module_id == ModuleRegistry.id)
+            .where(
+                PlatformModule.platform_id == platform_id,
+                PlatformModule.is_enabled.is_(True),
+                ModuleRegistry.is_active.is_(True),
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return set(rows)
 
 
@@ -289,13 +293,17 @@ def _compute_route_lists(
     session: Session,
 ) -> tuple[list[str], list[str]]:
     """Compute allowed & blocked frontend routes strictly from permitted platform modules."""
-    mod_routes = session.execute(
-        select(ModuleRegistry.route_path).where(
-            ModuleRegistry.module_key.in_(allowed_module_keys),
-            ModuleRegistry.is_active.is_(True),
-            ModuleRegistry.route_path.is_not(None),
+    mod_routes = (
+        session.execute(
+            select(ModuleRegistry.route_path).where(
+                ModuleRegistry.module_key.in_(allowed_module_keys),
+                ModuleRegistry.is_active.is_(True),
+                ModuleRegistry.route_path.is_not(None),
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     suite_routes = list((platform.configuration or {}).get("suite_routes", []))
     allowed_routes = sorted(
         {
@@ -391,16 +399,20 @@ def build_platform_context(
     )
     sub_status = check_subscription_allows_platform(session, tenant.id)
     allowed_keys = get_allowed_module_keys_for_platform(session, platform.id)
-    active_keys = session.execute(
-        select(ModuleRegistry.module_key)
-        .join(TenantModule, TenantModule.module_id == ModuleRegistry.id)
-        .where(
-            TenantModule.tenant_id == tenant.id,
-            TenantModule.status == "active",
-            ModuleRegistry.is_active.is_(True),
-            ModuleRegistry.module_key.in_(allowed_keys) if allowed_keys else False,
+    active_keys = (
+        session.execute(
+            select(ModuleRegistry.module_key)
+            .join(TenantModule, TenantModule.module_id == ModuleRegistry.id)
+            .where(
+                TenantModule.tenant_id == tenant.id,
+                TenantModule.status == "active",
+                ModuleRegistry.is_active.is_(True),
+                ModuleRegistry.module_key.in_(allowed_keys) if allowed_keys else False,
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     allowed_routes, blocked_routes = _compute_route_lists(platform, allowed_keys, session)
     perms = sorted(ROLE_ERP_PERMISSIONS.get(membership.membership_role, set()))
     return PlatformContextOut(
@@ -600,9 +612,7 @@ def assign_default_platform_for_tenant(
     )
     if platform is None:
         platform = session.scalar(
-            select(IndustryPlatform).where(
-                IndustryPlatform.platform_code == "general_business_erp"
-            )
+            select(IndustryPlatform).where(IndustryPlatform.platform_code == "general_business_erp")
         )
     if platform is None:
         return None
@@ -667,7 +677,9 @@ def assess_platform_change_impact(
             select(ModuleRegistry.module_key)
             .join(TenantModule, TenantModule.module_id == ModuleRegistry.id)
             .where(TenantModule.tenant_id == tenant_id, TenantModule.status == "active")
-        ).scalars().all()
+        )
+        .scalars()
+        .all()
     )
     return PlatformChangeImpactOut(
         current_platform_code=current_platform.platform_code,
@@ -846,12 +858,16 @@ def review_platform_change_request(
         )
     )
     # Migrate active tenant members' platform access records (do not delete old rows)
-    active_members = session.execute(
-        select(TenantUser.user_id).where(
-            TenantUser.tenant_id == req.tenant_id,
-            TenantUser.membership_status == "active",
+    active_members = (
+        session.execute(
+            select(TenantUser.user_id).where(
+                TenantUser.tenant_id == req.tenant_id,
+                TenantUser.membership_status == "active",
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     for uid in active_members:
         existing_upa = session.scalar(
             select(UserPlatformAccess).where(
@@ -1130,9 +1146,7 @@ def update_platform_modules_admin(
     session.commit()
     for tid in tenant_ids:
         invalidate_tenant_platform_cache(tid)
-    return get_platform_modules_admin(
-        session, admin_user_id=admin_user_id, platform_id=platform_id
-    )
+    return get_platform_modules_admin(session, admin_user_id=admin_user_id, platform_id=platform_id)
 
 
 def list_platform_audit_logs_admin(

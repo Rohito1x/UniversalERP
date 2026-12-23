@@ -110,7 +110,7 @@ def test_migrations_roundtrip_and_ready_endpoint(
         body = resp.json()
         assert body["status"] == "ok"
         assert body["checks"]["database"]["healthy"] is True
-        assert body["checks"]["database"]["detail"] == "0005_core_erp_operations"
+        assert body["checks"]["database"]["detail"] == "0015_brevo_email_otp_auth"
         assert body["checks"]["redis"]["healthy"] is True
         assert body["checks"]["redis"]["detail"] == "pong"
 

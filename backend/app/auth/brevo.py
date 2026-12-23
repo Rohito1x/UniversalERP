@@ -169,14 +169,14 @@ class BrevoAuthEmailDispatcher:
             "If you did not request this code, you can safely ignore this email."
         )
         html_content = (
-            "<div style=\"font-family:Arial,sans-serif;max-width:520px;margin:0 auto;"
-            "padding:24px;border:1px solid #e2e8f0;border-radius:12px;\">"
-            f"<h2 style=\"margin:0 0 8px;color:#0f172a;\">{app_name}</h2>"
-            f"<p style=\"margin:0 0 16px;color:#475569;font-size:14px;\">{safe_purpose}</p>"
-            "<div style=\"background:#f1f5f9;border-radius:8px;padding:18px;text-align:center;"
-            "letter-spacing:8px;font-size:28px;font-weight:700;color:#0f172a;\">"
+            '<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;'
+            'padding:24px;border:1px solid #e2e8f0;border-radius:12px;">'
+            f'<h2 style="margin:0 0 8px;color:#0f172a;">{app_name}</h2>'
+            f'<p style="margin:0 0 16px;color:#475569;font-size:14px;">{safe_purpose}</p>'
+            '<div style="background:#f1f5f9;border-radius:8px;padding:18px;text-align:center;'
+            'letter-spacing:8px;font-size:28px;font-weight:700;color:#0f172a;">'
             f"{safe_code}</div>"
-            f"<p style=\"margin:16px 0 0;color:#64748b;font-size:12px;\">"
+            f'<p style="margin:16px 0 0;color:#64748b;font-size:12px;">'
             f"Expires in {expires_minutes} minutes. Single-use only. "
             "Never share this code with anyone.</p></div>"
         )
@@ -197,7 +197,7 @@ class BrevoAuthEmailDispatcher:
             text_content=f"Use this token to verify your email: {raw_token}",
             html_content=(
                 f"<p>Use this single-use token to verify your {safe_app} email address:</p>"
-                "<pre style=\"background:#f1f5f9;padding:12px;border-radius:6px;\">"
+                '<pre style="background:#f1f5f9;padding:12px;border-radius:6px;">'
                 f"{safe_tok}</pre>"
             ),
             event_tag="email_verification",
@@ -212,7 +212,7 @@ class BrevoAuthEmailDispatcher:
             text_content=f"Use this token to reset your password: {raw_token}",
             html_content=(
                 f"<p>Use this single-use token to reset your {safe_app} password:</p>"
-                "<pre style=\"background:#f1f5f9;padding:12px;border-radius:6px;\">"
+                '<pre style="background:#f1f5f9;padding:12px;border-radius:6px;">'
                 f"{safe_tok}</pre>"
             ),
             event_tag="password_reset",
