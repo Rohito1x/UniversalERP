@@ -303,7 +303,13 @@ def test_phase6_accounting_invariants_and_isolation(p6_env: Phase6Env) -> None:
     ha = {"Authorization": f"Bearer {tok_a}"}
     hb = {"Authorization": f"Bearer {tok_b}"}
 
-    # 1. Chart of Accounts auto-seeds
+    # 1. Seed & verify Chart of Accounts template
+    seed = c.post(
+        "/api/v1/accounting/accounts/seed-template",
+        headers=ha,
+        json={"template": "standard"},
+    )
+    assert seed.status_code == 200, seed.text
     accs = c.get("/api/v1/accounting/accounts", headers=ha)
     assert accs.status_code == 200, accs.text
     by_code = {a["code"]: a["id"] for a in accs.json()}
