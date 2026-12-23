@@ -73,7 +73,15 @@ def test_empty_optional_env_strings_normalize_to_none() -> None:
         cookie_domain="",
         clamav_host="   ",
         brevo_sender_email="",
+        celery_broker_url="",  # type: ignore[arg-type]
+        celery_result_backend="   ",  # type: ignore[arg-type]
+        jwt_secret_key="",  # type: ignore[arg-type]
+        redis_url="rediss://:pw@upstash.example.io:6379",  # type: ignore[arg-type]
+        secret_key="9f8e7d6c5b4a392817263544536271809a8b7c6d",  # type: ignore[arg-type]
     )
     assert cfg.cookie_domain is None
     assert cfg.clamav_host is None
     assert cfg.brevo_sender_email is None
+    assert cfg.resolved_celery_broker_url == "rediss://:pw@upstash.example.io:6379"
+    assert cfg.resolved_celery_result_backend == "rediss://:pw@upstash.example.io:6379"
+    assert cfg.resolved_jwt_secret == "9f8e7d6c5b4a392817263544536271809a8b7c6d"

@@ -154,13 +154,17 @@ class Settings(BaseSettings):
     @property
     def resolved_celery_broker_url(self) -> str:
         if self.celery_broker_url is not None:
-            return self.celery_broker_url.get_secret_value()
+            raw = self.celery_broker_url.get_secret_value().strip()
+            if raw:
+                return raw
         return self.redis_url.get_secret_value()
 
     @property
     def resolved_celery_result_backend(self) -> str:
         if self.celery_result_backend is not None:
-            return self.celery_result_backend.get_secret_value()
+            raw = self.celery_result_backend.get_secret_value().strip()
+            if raw:
+                return raw
         return self.redis_url.get_secret_value()
 
     @property
@@ -170,7 +174,9 @@ class Settings(BaseSettings):
     @property
     def resolved_jwt_secret(self) -> str:
         if self.jwt_secret_key is not None:
-            return self.jwt_secret_key.get_secret_value()
+            raw = self.jwt_secret_key.get_secret_value().strip()
+            if raw:
+                return raw
         return self.secret_key.get_secret_value()
 
     @model_validator(mode="after")

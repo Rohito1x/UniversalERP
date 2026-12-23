@@ -8,7 +8,7 @@ import pytest
 
 from app.database.redis import build_system_key, build_tenant_key
 from app.database.tenant_context import validate_tenant_uuid
-from app.workers.celery_app import celery_app
+from app.workers.celery_app import _ssl_options_for_url, celery_app
 from app.workers.tasks.health import ping
 
 
@@ -55,3 +55,13 @@ def test_celery_ping_task_executes_locally() -> None:
     result = ping()
     assert result["status"] == "pong"
     assert "timestamp" in result
+
+
+def test_celery_rediss_auto_configures_tls() -> None:
+    import ssl
+
+    assert _ssl_options_for_url("redis://localhost:6379/0") is None
+    assert _ssl_options_for_url("rediss://:tok@host.upstash.io:6379?ssl_cert_reqs=required") is None
+    assert _ssl_options_for_url("rediss://:tok@host.upstash.io:6379") == {
+        "ssl_cert_reqs": ssl.CERT_REQUIRED
+    }
