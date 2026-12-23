@@ -178,9 +178,9 @@ def validate_and_sanitize_logo(
                     message="Only PNG and JPEG logo images are accepted.",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
-            img = ImageOps.exif_transpose(img)
-            img.load()
-            w, h = img.size
+            work_img: Image.Image = ImageOps.exif_transpose(img)
+            work_img.load()
+            w, h = work_img.size
             if w < 64 or h < 64 or w > 4096 or h > 4096:
                 raise AppError(
                     code="INVALID_IMAGE_DIMENSIONS",
@@ -202,19 +202,21 @@ def validate_and_sanitize_logo(
                         message="Crop coordinates are outside the image boundaries.",
                         status_code=status.HTTP_400_BAD_REQUEST,
                     )
-                img = img.crop((crop.x, crop.y, crop.x + crop.width, crop.y + crop.height))
-                w, h = img.size
+                work_img = work_img.crop(
+                    (crop.x, crop.y, crop.x + crop.width, crop.y + crop.height)
+                )
+                w, h = work_img.size
 
             # Re-encode stripping ALL EXIF/metadata and trailing polyglot bytes.
             buffer = io.BytesIO()
             if out_format == "JPEG":
-                if img.mode not in ("RGB", "L"):
-                    img = img.convert("RGB")
-                img.save(buffer, format="JPEG", quality=92, optimize=True)
+                if work_img.mode not in ("RGB", "L"):
+                    work_img = work_img.convert("RGB")
+                work_img.save(buffer, format="JPEG", quality=92, optimize=True)
             else:
-                if img.mode not in ("RGBA", "RGB", "LA", "L"):
-                    img = img.convert("RGBA")
-                img.save(buffer, format="PNG", optimize=True)
+                if work_img.mode not in ("RGBA", "RGB", "LA", "L"):
+                    work_img = work_img.convert("RGBA")
+                work_img.save(buffer, format="PNG", optimize=True)
             clean_bytes = buffer.getvalue()
     except AppError:
         raise

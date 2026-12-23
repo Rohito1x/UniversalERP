@@ -186,19 +186,21 @@ def next_invoice_number(
     """Transaction-safe atomic increment via PostgreSQL UPSERT on invoice_sequences."""
     fy = (fiscal_year or resolve_fiscal_year(session, tenant_id)).replace("/", "-").replace(" ", "")
     pfx = prefix.strip().upper()[:24]
-    seq = session.execute(
-        text(
-            """
-            INSERT INTO invoice_sequences (id, tenant_id, prefix, fiscal_year, last_number)
-            VALUES (:id, :tenant_id, :prefix, :fiscal_year, 1)
-            ON CONFLICT (tenant_id, prefix, fiscal_year)
-            DO UPDATE SET last_number = invoice_sequences.last_number + 1,
-                          updated_at = now()
-            RETURNING last_number
-            """
-        ),
-        {"id": uuid.uuid4(), "tenant_id": tenant_id, "prefix": pfx, "fiscal_year": fy},
-    ).scalar_one()
+    seq = int(
+        session.execute(
+            text(
+                """
+                INSERT INTO invoice_sequences (id, tenant_id, prefix, fiscal_year, last_number)
+                VALUES (:id, :tenant_id, :prefix, :fiscal_year, 1)
+                ON CONFLICT (tenant_id, prefix, fiscal_year)
+                DO UPDATE SET last_number = invoice_sequences.last_number + 1,
+                              updated_at = now()
+                RETURNING last_number
+                """
+            ),
+            {"id": uuid.uuid4(), "tenant_id": tenant_id, "prefix": pfx, "fiscal_year": fy},
+        ).scalar_one()
+    )
     return f"{pfx}-{fy}-{int(seq):0{pad}d}"
 
 
@@ -818,10 +820,11 @@ def _render_compact_pdf(
     inv: CustomerInvoice, items: list[CustomerInvoiceItem], paper_size: str
 ) -> bytes:
     buf = io.BytesIO()
+    fs: float
     if paper_size == "thermal_58":
         pagesize: tuple[float, float] = (58 * mm, 210 * mm)
         margins = 4 * mm
-        fs = 7
+        fs = 7.0
     elif paper_size == "thermal_80":
         pagesize = (80 * mm, 210 * mm)
         margins = 5 * mm

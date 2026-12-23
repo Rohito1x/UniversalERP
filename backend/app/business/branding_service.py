@@ -122,7 +122,7 @@ def _read_branding_cache(tenant_id: uuid.UUID) -> BrandingResponse | None:
         raw = client.get(build_tenant_key(tenant_id, "branding", f"v{ver}"))
         if not raw:
             return None
-        return BrandingResponse.model_validate(json.loads(raw))
+        return BrandingResponse.model_validate(json.loads(str(raw)))
     except Exception as exc:
         logger.warning("branding_cache_read_skipped", exc_type=type(exc).__name__)
         return None

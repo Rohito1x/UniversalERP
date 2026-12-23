@@ -185,7 +185,7 @@ def _require_module_admin(membership_role: str) -> None:
 def _get_tenant_cache_version(tenant_id: uuid.UUID) -> int:
     try:
         raw = get_redis_client().get(build_tenant_key(tenant_id, "modules", "version"))
-        return int(raw) if raw else 1
+        return int(str(raw)) if raw else 1
     except Exception:
         return 1
 
@@ -195,7 +195,7 @@ def invalidate_tenant_modules_cache(tenant_id: uuid.UUID) -> None:
     try:
         client = get_redis_client()
         ver_key = build_tenant_key(tenant_id, "modules", "version")
-        new_ver = client.incr(ver_key)
+        new_ver = int(str(client.incr(ver_key)))
         client.expire(ver_key, _CACHE_TTL_SECONDS * 4)
         old_ver = max(1, new_ver - 1)
         client.delete(
@@ -267,8 +267,8 @@ def _build_catalog_item(
             ModuleDependencyOut(
                 module_key=dep_mod.module_key,
                 module_name=dep_mod.module_name,
-                dependency_type=dep_type,  # type: ignore[arg-type]
-                min_plan_tier=dep_mod.min_plan_tier,  # type: ignore[arg-type]
+                dependency_type=dep_type,
+                min_plan_tier=dep_mod.min_plan_tier,
                 is_activated=dep_id in active_ids,
             )
         )
@@ -282,7 +282,7 @@ def _build_catalog_item(
         version=mod.version,
         is_core=mod.is_core,
         is_active=mod.is_active,
-        min_plan_tier=mod.min_plan_tier,  # type: ignore[arg-type]
+        min_plan_tier=mod.min_plan_tier,
         route_path=mod.route_path,
         icon_name=mod.icon_name,
         nav_group=mod.nav_group,
@@ -291,7 +291,7 @@ def _build_catalog_item(
         configuration_schema=dict(mod.configuration_schema or {}),
         dependencies=dep_items,
         dependents=sorted(dependents),
-        tenant_status=tm.status if tm is not None else "inactive",  # type: ignore[arg-type]
+        tenant_status=tm.status if tm is not None else "inactive",
         activation_source=tm.activation_source if tm is not None else None,
         is_recommended_for_industry=bool(recommended_ids and mod.id in recommended_ids),
         is_plan_eligible=is_plan_sufficient(tenant_plan, mod.min_plan_tier)
@@ -406,8 +406,8 @@ def auto_activate_for_tenant(
             .all()
         )
         for d in ind_defaults:
-            mod = by_id.get(d.module_id)
-            if mod is not None and mod.is_active:
+            default_mod = by_id.get(d.module_id)
+            if default_mod is not None and default_mod.is_active:
                 candidate_sources.setdefault(d.module_id, "auto_industry")
 
     existing_tm = {
@@ -605,7 +605,7 @@ def get_active_modules_payload(
     try:
         cached_raw = get_redis_client().get(cache_key)
         if cached_raw:
-            payload = ActiveModulesResponse.model_validate(json.loads(cached_raw))
+            payload = ActiveModulesResponse.model_validate(json.loads(str(cached_raw)))
             # Always recompute caller's live role/permissions instead of caching across roles!
             return payload.model_copy(
                 update={
@@ -1036,7 +1036,7 @@ def list_industries_public(session: Session) -> list[IndustryRegistryOut]:
     try:
         cached = get_redis_client().get(cache_key)
         if cached:
-            return [IndustryRegistryOut.model_validate(item) for item in json.loads(cached)]
+            return [IndustryRegistryOut.model_validate(item) for item in json.loads(str(cached))]
     except Exception as exc:
         logger.warning("industry_catalog_cache_read_skipped", exc_type=type(exc).__name__)
 

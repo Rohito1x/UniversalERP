@@ -382,7 +382,7 @@ def _pick_round_robin_owner(session: Session, tenant_id: uuid.UUID) -> uuid.UUID
     members = (
         session.execute(
             select(TenantUser.user_id)
-            .where(TenantUser.tenant_id == tenant_id, TenantUser.status == "active")
+            .where(TenantUser.tenant_id == tenant_id, TenantUser.membership_status == "active")
             .order_by(TenantUser.created_at.asc())
         )
         .scalars()

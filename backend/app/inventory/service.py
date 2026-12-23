@@ -871,7 +871,7 @@ def import_products_file(
                 sku=sku,
                 barcode=r.get("barcode") or None,
                 name=name,
-                product_type=ptype,  # type: ignore[arg-type]
+                product_type=ptype,
                 purchase_price=to_decimal(r.get("purchase_price") or "0"),
                 selling_price=to_decimal(r.get("selling_price") or "0"),
                 tax_rate=to_decimal(r.get("tax_rate") or "0"),

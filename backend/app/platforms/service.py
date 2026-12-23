@@ -399,20 +399,22 @@ def build_platform_context(
     )
     sub_status = check_subscription_allows_platform(session, tenant.id)
     allowed_keys = get_allowed_module_keys_for_platform(session, platform.id)
-    active_keys = (
-        session.execute(
-            select(ModuleRegistry.module_key)
-            .join(TenantModule, TenantModule.module_id == ModuleRegistry.id)
-            .where(
-                TenantModule.tenant_id == tenant.id,
-                TenantModule.status == "active",
-                ModuleRegistry.is_active.is_(True),
-                ModuleRegistry.module_key.in_(allowed_keys) if allowed_keys else False,
+    active_keys: list[str] = []
+    if allowed_keys:
+        active_keys = list(
+            session.execute(
+                select(ModuleRegistry.module_key)
+                .join(TenantModule, TenantModule.module_id == ModuleRegistry.id)
+                .where(
+                    TenantModule.tenant_id == tenant.id,
+                    TenantModule.status == "active",
+                    ModuleRegistry.is_active.is_(True),
+                    ModuleRegistry.module_key.in_(allowed_keys),
+                )
             )
+            .scalars()
+            .all()
         )
-        .scalars()
-        .all()
-    )
     allowed_routes, blocked_routes = _compute_route_lists(platform, allowed_keys, session)
     perms = sorted(ROLE_ERP_PERMISSIONS.get(membership.membership_role, set()))
     return PlatformContextOut(

@@ -60,7 +60,7 @@ def check_account_lockout(normalized_email: str) -> bool:
         raw = client.get(key)
         if raw is None:
             return False
-        return int(raw) >= settings.account_lockout_max_failures
+        return int(str(raw)) >= settings.account_lockout_max_failures
     except RedisError as exc:
         logger.error("auth_lockout_redis_unavailable", exc_type=type(exc).__name__)
         raise AppError(

@@ -66,8 +66,12 @@ plugins = ["pydantic.mypy"]
 exclude = ["migrations/"]
 
 [[tool.mypy.overrides]]
-module = ["celery.*", "testcontainers.*", "boto3.*", "botocore.*"]
+module = ["celery.*", "testcontainers.*", "boto3.*", "botocore.*", "openpyxl.*", "reportlab.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["app.workers.tasks.*"]
+disallow_untyped_decorators = false
 
 [tool.pytest.ini_options]
 minversion = "8.0"

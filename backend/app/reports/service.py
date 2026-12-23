@@ -141,7 +141,8 @@ def get_general_ledger(
     entries: list[dict[str, Any]] = []
     tot_dr = ZERO
     tot_cr = ZERO
-    for jid, jnum, edate, jdesc, smod, jstat, acode, aname, dr, cr, ldesc, cc in rows:
+    for row in rows:
+        jid, jnum, edate, jdesc, smod, jstat, acode, aname, dr, cr, ldesc, cc = row
         d = round_money(Decimal(str(dr)))
         c = round_money(Decimal(str(cr)))
         tot_dr += d
@@ -376,7 +377,9 @@ def get_inventory_valuation_report(session: Session, tenant_id: uuid.UUID) -> di
             Product.name,
             Product.costing_method,
             func.coalesce(func.sum(InventoryBalance.on_hand_qty), 0),
-            func.coalesce(func.sum(InventoryBalance.stock_value), 0),
+            func.coalesce(
+                func.sum(InventoryBalance.on_hand_qty * InventoryBalance.avg_unit_cost), 0
+            ),
         )
         .join(InventoryBalance, InventoryBalance.product_id == Product.id)
         .where(Product.tenant_id == tenant_id)

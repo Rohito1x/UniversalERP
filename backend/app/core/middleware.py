@@ -66,7 +66,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     """Applies baseline defensive HTTP security headers on every response."""
 
     def __init__(self, app: Callable[..., Awaitable[None]], *, enable_hsts: bool = False) -> None:
-        super().__init__(app)  # type: ignore[arg-type]
+        super().__init__(app)
         self._enable_hsts = enable_hsts
 
     async def dispatch(

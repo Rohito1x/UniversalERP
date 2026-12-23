@@ -268,7 +268,11 @@ def run_sla_breach_sweep(session: Session, tenant_id: uuid.UUID) -> int:
                 tenant_id=tenant_id,
                 ticket_id=tkt.id,
                 event_type="resolution_breached",
-                details=f"Resolution SLA missed ({tkt.resolution_due_at.isoformat()}).",
+                details=(
+                    f"Resolution SLA missed ({tkt.resolution_due_at.isoformat()})."
+                    if tkt.resolution_due_at is not None
+                    else "Resolution SLA missed."
+                ),
             )
         )
         if tkt.sla_policy_id:

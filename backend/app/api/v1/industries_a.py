@@ -400,8 +400,8 @@ async def kds_websocket(ws: WebSocket, token: str = Query(...)) -> None:
     """Tenant-isolated authenticated WebSocket stream for Kitchen Display updates."""
     try:
         claims = decode_access_token(token)
-        user_id = uuid.UUID(claims.sub)
-        tenant_id = uuid.UUID(str(claims.tenant_id)) if claims.tenant_id else None
+        user_id = claims.user_id
+        tenant_id = claims.active_tenant_id
         if tenant_id is None:
             await ws.close(code=1008)
             return

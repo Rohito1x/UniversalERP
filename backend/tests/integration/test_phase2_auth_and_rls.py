@@ -68,6 +68,12 @@ class CapturingDispatcher:
     def send_password_reset(self, *, to_email: str, raw_token: str) -> None:
         self.resets[to_email.lower()] = raw_token
 
+    def send_otp_code(self, *, to_email: str, otp_code: str, purpose: str, expires_minutes: int):
+        from app.auth.brevo import EmailDispatchResult
+
+        del to_email, otp_code, purpose, expires_minutes
+        return EmailDispatchResult(delivered=True, provider="test", message_id="<test>")
+
 
 def _normalize_psycopg_url(raw_url: str) -> str:
     if raw_url.startswith("postgresql+psycopg2://"):

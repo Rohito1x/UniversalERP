@@ -187,8 +187,8 @@ def extract_palette_from_image_bytes(image_bytes: bytes) -> ExtractedPalette:
         raise ValueError("Logo image payload is empty.")
 
     try:
-        with Image.open(io.BytesIO(image_bytes)) as img:
-            img = ImageOps.exif_transpose(img)
+        with Image.open(io.BytesIO(image_bytes)) as raw_img:
+            img: Image.Image = ImageOps.exif_transpose(raw_img)
             rgba = img.convert("RGBA")
             rgba.thumbnail((160, 160), Image.Resampling.LANCZOS)
             pixels = list(rgba.getdata())
