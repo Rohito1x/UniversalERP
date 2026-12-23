@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-quality:
+    name: Backend Lint, Typecheck & Unit Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install ".[dev]"
+      - name: Ruff lint
+        run: ruff check app tests
+      - name: Ruff format check
+        run: ruff format --check app tests
+      - name: Mypy strict typecheck
+        run: mypy app
+      - name: Unit tests
+        run: pytest tests/unit
+
+  backend-integration:
+    name: Backend Integration & Migrations (PostgreSQL 17 + Redis 7)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: erp_ci
+          POSTGRES_USER: erp_migrator
+          POSTGRES_PASSWORD: ci_only_migrator_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U erp_migrator -d erp_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      TEST_USE_EXTERNAL_SERVICES: "1"
+      ENVIRONMENT: test
+      SECRET_KEY: ci-only-secret-key-at-least-thirty-two-chars-long
+      DATABASE_URL: postgresql+psycopg://erp_migrator:ci_only_migrator_password@localhost:5432/erp_ci
+      MIGRATION_DATABASE_URL: postgresql+psycopg://erp_migrator:ci_only_migrator_password@localhost:5432/erp_ci
+      REDIS_URL: redis://localhost:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install ".[dev]"
+      - name: Run integration tests (including Alembic upgrade/downgrade/upgrade)
+        run: pytest -m integration tests/integration
+
+  frontend-quality:
+    name: Frontend Lint, Typecheck & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: TypeScript typecheck
+        run: npm run typecheck
+      - name: ESLint
+        run: npm run lint
+      - name: Production build
+        env:
+          INTERNAL_API_URL: http://localhost:8000
+        run: npm run build
+
+  compose-validate:
+    name: Validate Docker Compose Config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate docker-compose.yml with .env.example
+        run: docker compose --env-file .env.example config -q

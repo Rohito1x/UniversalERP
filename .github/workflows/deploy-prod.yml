@@ -1,0 +1,25 @@
+name: Deploy Production (Manual Gate)
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Immutable container image tag to promote"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  verify-and-deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Remind operator of pre-deploy backup & smoke checks
+        run: |
+          echo "Promoting tag: ${{ inputs.image_tag }}"
+          echo "Run scripts/backup_postgres.sh BEFORE executing docker compose -f docker-compose.prod.yml up -d"
+          echo "Verify GET https://<domain>/api/v1/health/ready returns status=ok and expected Alembic head."

@@ -1,0 +1,78 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "universal-erp-backend"
+version = "0.1.0"
+description = "Universal ERP SaaS Platform — Modular Monolith FastAPI Backend"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.115.6,<1.0.0",
+    "uvicorn[standard]>=0.34.0,<1.0.0",
+    "sqlalchemy>=2.0.36,<3.0.0",
+    "psycopg[binary]>=3.2.3,<4.0.0",
+    "alembic>=1.14.0,<2.0.0",
+    "pydantic>=2.10.3,<3.0.0",
+    "pydantic-settings>=2.7.0,<3.0.0",
+    "redis>=5.2.1,<7.0.0",
+    "celery[redis]>=5.4.0,<6.0.0",
+    "packaging>=24.0,<27.0",
+    "structlog>=24.4.0,<26.0.0",
+    "httpx>=0.28.1,<1.0.0",
+    "argon2-cffi>=23.1.0,<26.0.0",
+    "pyjwt>=2.10.0,<3.0.0",
+    "cryptography>=44.0.0,<47.0.0",
+    "pyotp>=2.9.0,<3.0.0",
+    "email-validator>=2.2.0,<3.0.0",
+    "pillow>=11.1.0,<13.0.0",
+    "boto3>=1.36.0,<2.0.0",
+    "python-multipart>=0.0.20,<1.0.0",
+    "reportlab>=4.2.5,<5.0.0",
+    "openpyxl>=3.1.5,<4.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.4,<9.0.0",
+    "pytest-cov>=6.0.0,<7.0.0",
+    "testcontainers[postgres,redis]>=4.9.0,<5.0.0",
+    "ruff>=0.9.0,<1.0.0",
+    "mypy>=1.14.0,<2.0.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+src = ["."]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "S", "RUF"]
+ignore = ["S101", "B008"] # assert allowed in tests; FastAPI Query/Form/File defaults use B008
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S107", "S108", "S608"]
+"migrations/**" = ["E501", "I001", "UP007"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unused_ignores = true
+disallow_untyped_defs = true
+plugins = ["pydantic.mypy"]
+exclude = ["migrations/"]
+
+[[tool.mypy.overrides]]
+module = ["celery.*", "testcontainers.*", "boto3.*", "botocore.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = "-ra -q --strict-markers"
+markers = [
+    "integration: tests requiring PostgreSQL/Redis (uses Testcontainers by default)",
+]

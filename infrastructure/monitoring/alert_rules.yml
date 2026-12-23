@@ -1,0 +1,10 @@
+groups:
+  - name: universal_erp_alerts
+    rules:
+      - alert: ErpBackendDown
+        expr: up{job="erp-backend-health"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Universal ERP backend readiness endpoint unreachable"

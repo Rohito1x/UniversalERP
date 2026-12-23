@@ -1,0 +1,49 @@
+/* Central design & dynamic tenant branding tokens.
+ * Phase 4 branding engine populates these validated CSS custom properties per tenant.
+ */
+
+:root {
+  --tenant-primary: #0f4c5c;
+  --tenant-primary-hover: #0b3946;
+  --tenant-primary-foreground: #ffffff;
+  --tenant-secondary: #1e6f7d;
+  --tenant-accent: #d97706;
+  --tenant-background: #f6f8fa;
+  --tenant-surface: #ffffff;
+  --tenant-surface-muted: #eef2f6;
+  --tenant-sidebar: #0d2128;
+  --tenant-sidebar-text: #e6eef1;
+  --tenant-sidebar-muted: #8ca5b0;
+  --tenant-border: #d7e0e6;
+  --tenant-text: #0f172a;
+  --tenant-text-muted: #475569;
+  --status-ok: #047857;
+  --status-ok-bg: #d1fae5;
+  --status-warn: #b45309;
+  --status-warn-bg: #fef3c7;
+  --status-error: #b91c1c;
+  --status-error-bg: #fee2e2;
+}
+
+:root[data-theme="dark"] {
+  --tenant-primary: #2a9d8f;
+  --tenant-primary-hover: #36b3a4;
+  --tenant-primary-foreground: #071b18;
+  --tenant-secondary: #3f88a3;
+  --tenant-accent: #f59e0b;
+  --tenant-background: #091318;
+  --tenant-surface: #0f1f26;
+  --tenant-surface-muted: #152a33;
+  --tenant-sidebar: #060e12;
+  --tenant-sidebar-text: #e2edf1;
+  --tenant-sidebar-muted: #7f9aa6;
+  --tenant-border: #1e3742;
+  --tenant-text: #f1f5f9;
+  --tenant-text-muted: #94a3b8;
+  --status-ok: #34d399;
+  --status-ok-bg: #064e3b;
+  --status-warn: #fbbf24;
+  --status-warn-bg: #78350f;
+  --status-error: #f87171;
+  --status-error-bg: #7f1d1d;
+}
