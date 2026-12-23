@@ -207,8 +207,8 @@ def _register_and_activate(env: Phase6Env, email: str, name: str) -> tuple[str, 
 @pytest.mark.integration
 def test_phase6_accounting_invariants_and_isolation(p6_env: Phase6Env) -> None:
     c = p6_env.client
-    tok_a, tid_a = _register_and_activate(p6_env, "p6_a@erp.test", "Tenant A")
-    tok_b, _tid_b = _register_and_activate(p6_env, "p6_b@erp.test", "Tenant B")
+    tok_a, tid_a = _register_and_activate(p6_env, "p6_a@example.com", "Tenant A")
+    tok_b, _tid_b = _register_and_activate(p6_env, "p6_b@example.com", "Tenant B")
     ha = {"Authorization": f"Bearer {tok_a}"}
     hb = {"Authorization": f"Bearer {tok_b}"}
 

@@ -142,7 +142,9 @@ def get_general_ledger(
     tot_dr = ZERO
     tot_cr = ZERO
     for row in rows:
-        jid, jnum, edate, jdesc, smod, jstat, acode, aname, dr, cr, ldesc, cc = row
+        jid, jnum, edate, jdesc = row[0], row[1], row[2], row[3]
+        smod, jstat, acode, aname = row[4], row[5], row[6], row[7]
+        dr, cr, ldesc, cc = row[8], row[9], row[10], row[11]
         d = round_money(Decimal(str(dr)))
         c = round_money(Decimal(str(cr)))
         tot_dr += d

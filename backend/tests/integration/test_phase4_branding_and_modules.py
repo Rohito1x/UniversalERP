@@ -395,11 +395,16 @@ def test_phase4_branding_modules_dag_cache_and_rls_end_to_end(
         assert "student_management" in keys_b
         assert "examination" in keys_b
         assert "results" in keys_b
-        assert "barcode_management" in keys_b  # from secondary retail_wholesale industry!
-        assert "pos" not in keys_b  # starter-plan gated!
+        # Strict Industry Platform Access Control: school_erp blocks unrelated retail modules
+        assert "barcode_management" not in keys_b
+        assert "pos" not in keys_b
 
-        # 3. Attempting paid module activation on free plan fails 403
-        paid_try = client.post("/api/v1/modules/pos/activate", headers=hdr_b)
+        cross_plat = client.post("/api/v1/modules/pos/activate", headers=hdr_b)
+        assert cross_plat.status_code == 403
+        assert cross_plat.json()["error"]["code"] == "PLATFORM_MODULE_FORBIDDEN"
+
+        # 3. Attempting paid module activation within school_erp on free plan fails 403
+        paid_try = client.post("/api/v1/modules/parent_portal/activate", headers=hdr_b)
         assert paid_try.status_code == 403
         assert paid_try.json()["error"]["code"] == "PLAN_UPGRADE_REQUIRED"
 
