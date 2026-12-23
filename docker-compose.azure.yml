@@ -82,7 +82,7 @@ services:
       - app.workers.celery_app:celery_app
       - worker
       - --loglevel=info
-      - --concurrency=2
+      - --concurrency=${CELERY_CONCURRENCY:-1}
       - -Q
       - default,health
     environment:
