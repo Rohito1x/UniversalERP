@@ -38,11 +38,10 @@ MIGRATOR_USER = "erp_migrator"
 MIGRATOR_PASS = "migrator_p6_pw_only_123"
 APP_USER = "erp_app"
 APP_PASS = "app_p6_pw_only_123"
-_SEED_NS = uuid.UUID("72a4b0b9-d7d2-4d38-b55a-7a3548379cb0")
 
 
-def _seed_id(name: str) -> uuid.UUID:
-    return uuid.uuid5(_SEED_NS, name)
+def _seed_id(key: str) -> uuid.UUID:
+    return uuid.uuid5(uuid.NAMESPACE_DNS, f"universal-erp.seed.{key}")
 
 
 class _InMemoryStorage:
