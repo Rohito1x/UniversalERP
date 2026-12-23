@@ -1,7 +1,7 @@
-# Deploy Universal ERP SaaS to Azure App Service (NamasteInfosys)
+# Deploy Universal ERP SaaS to Azure App Service (NamasteInfosys — Linux Sidecar SiteContainers)
 # Builds immutable proxy + backend + frontend images, pushes to GHCR, optionally runs
-# Alembic migrations via erp_migrator, and deploys immutable sha-<12> tags to Azure
-# via OIDC. Never commit secrets to Git.
+# Alembic migrations via erp_migrator, and configures Azure App Service Sidecars
+# (`sitecontainers`) with immutable sha-<12> tags via OIDC. Never commit secrets to Git.
 #
 # Required GitHub Repository Secrets:
 #   AZURE_CLIENT_ID        (Entra ID federated app client ID for OIDC)
@@ -11,8 +11,8 @@
 # Optional GitHub Repository Variables:
 #   AZURE_WEBAPP_NAME      (default: NamasteInfosys)
 #   AZURE_RESOURCE_GROUP   (default: DefaultResourceGroup-CID)
-#   CUSTOM_DOMAIN          (e.g. erp.yourdomain.com from Hostinger DNS; if unset, queries Azure defaultHostName)
-#   BACKEND_INTERNAL_URL   (default: http://backend:8000 for multi-container Compose)
+#   CUSTOM_DOMAIN          (e.g. namasteinfosys.in; if unset, queries Azure defaultHostName)
+#   BACKEND_INTERNAL_URL   (default: http://127.0.0.1:8000 for Azure sitecontainers localhost sharing)
 
 name: Deploy to Azure App Service
 
@@ -96,7 +96,7 @@ jobs:
           file: ./frontend/Dockerfile
           push: true
           build-args: |
-            INTERNAL_API_URL=${{ vars.BACKEND_INTERNAL_URL || 'http://backend:8000' }}
+            INTERNAL_API_URL=${{ vars.BACKEND_INTERNAL_URL || 'http://127.0.0.1:8000' }}
           tags: |
             ${{ env.IMAGE_PREFIX }}-frontend:${{ steps.meta.outputs.tag }}
             ${{ env.IMAGE_PREFIX }}-frontend:latest
@@ -142,15 +142,6 @@ jobs:
             "${{ env.IMAGE_PREFIX }}-backend:${IMAGE_TAG}" \
             alembic upgrade head
 
-      - name: Render immutable Azure Compose manifest
-        if: inputs.target == 'multi-container'
-        env:
-          IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
-        run: |
-          sed "s|\${IMAGE_TAG:-latest}|${IMAGE_TAG}|g" docker-compose.azure.yml > docker-compose.azure.rendered.yml
-          grep -q "${IMAGE_TAG}" docker-compose.azure.rendered.yml
-          echo "Pinned immutable image tag ${IMAGE_TAG} in docker-compose.azure.rendered.yml"
-
       - name: Authenticate to Azure via OIDC
         uses: azure/login@v2
         with:
@@ -158,34 +149,109 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Deploy Multi-Container Compose to NamasteInfosys
+      - name: Deploy Sidecar SiteContainers to NamasteInfosys
         if: inputs.target == 'multi-container'
-        uses: azure/webapps-deploy@v3
-        with:
-          app-name: ${{ env.WEBAPP_NAME }}
-          multi-container-config-type: compose
-          multi-container-config-file: docker-compose.azure.rendered.yml
+        env:
+          IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+        run: |
+          cat > sitecontainers.rendered.json <<EOF
+          [
+            {
+              "name": "main",
+              "properties": {
+                "image": "${{ env.IMAGE_PREFIX }}-proxy:${IMAGE_TAG}",
+                "targetPort": "80",
+                "isMain": true,
+                "authType": "Anonymous",
+                "inheritAppSettingsAndConnectionStrings": true
+              }
+            },
+            {
+              "name": "backend",
+              "properties": {
+                "image": "${{ env.IMAGE_PREFIX }}-backend:${IMAGE_TAG}",
+                "targetPort": "8000",
+                "isMain": false,
+                "authType": "Anonymous",
+                "inheritAppSettingsAndConnectionStrings": true
+              }
+            },
+            {
+              "name": "frontend",
+              "properties": {
+                "image": "${{ env.IMAGE_PREFIX }}-frontend:${IMAGE_TAG}",
+                "targetPort": "3000",
+                "isMain": false,
+                "authType": "Anonymous",
+                "inheritAppSettingsAndConnectionStrings": true
+              }
+            },
+            {
+              "name": "celery",
+              "properties": {
+                "image": "${{ env.IMAGE_PREFIX }}-backend:${IMAGE_TAG}",
+                "isMain": false,
+                "authType": "Anonymous",
+                "inheritAppSettingsAndConnectionStrings": true,
+                "startUpCommand": "celery -A app.workers.celery_app:celery_app worker --loglevel=info --concurrency=1 -Q default,health"
+              }
+            }
+          ]
+          EOF
+          az webapp sitecontainers create \
+            --resource-group "${{ env.RESOURCE_GROUP }}" \
+            --name "${{ env.WEBAPP_NAME }}" \
+            --sitecontainers-spec-file sitecontainers.rendered.json \
+            -o table
+          az webapp restart --resource-group "${{ env.RESOURCE_GROUP }}" --name "${{ env.WEBAPP_NAME }}"
 
-      - name: Deploy Backend-Only Container
+      - name: Update Backend Sidecar Container
         if: inputs.target == 'backend-only'
-        uses: azure/webapps-deploy@v3
-        with:
-          app-name: ${{ env.WEBAPP_NAME }}
-          images: ${{ env.IMAGE_PREFIX }}-backend:${{ needs.build-and-push.outputs.image_tag }}
+        env:
+          IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+        run: |
+          az webapp sitecontainers update \
+            --resource-group "${{ env.RESOURCE_GROUP }}" \
+            --name "${{ env.WEBAPP_NAME }}" \
+            --container-name backend \
+            --image "${{ env.IMAGE_PREFIX }}-backend:${IMAGE_TAG}" \
+            --target-port 8000 \
+            --is-main false -o table
+          az webapp sitecontainers update \
+            --resource-group "${{ env.RESOURCE_GROUP }}" \
+            --name "${{ env.WEBAPP_NAME }}" \
+            --container-name celery \
+            --image "${{ env.IMAGE_PREFIX }}-backend:${IMAGE_TAG}" \
+            --is-main false -o table
+          az webapp restart --resource-group "${{ env.RESOURCE_GROUP }}" --name "${{ env.WEBAPP_NAME }}"
 
-      - name: Deploy Frontend-Only Container
+      - name: Update Frontend Sidecar Container
         if: inputs.target == 'frontend-only'
-        uses: azure/webapps-deploy@v3
-        with:
-          app-name: ${{ env.WEBAPP_NAME }}
-          images: ${{ env.IMAGE_PREFIX }}-frontend:${{ needs.build-and-push.outputs.image_tag }}
+        env:
+          IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+        run: |
+          az webapp sitecontainers update \
+            --resource-group "${{ env.RESOURCE_GROUP }}" \
+            --name "${{ env.WEBAPP_NAME }}" \
+            --container-name frontend \
+            --image "${{ env.IMAGE_PREFIX }}-frontend:${IMAGE_TAG}" \
+            --target-port 3000 \
+            --is-main false -o table
+          az webapp restart --resource-group "${{ env.RESOURCE_GROUP }}" --name "${{ env.WEBAPP_NAME }}"
 
-      - name: Deploy Proxy-Only Container
+      - name: Update Proxy Main Container
         if: inputs.target == 'proxy-only'
-        uses: azure/webapps-deploy@v3
-        with:
-          app-name: ${{ env.WEBAPP_NAME }}
-          images: ${{ env.IMAGE_PREFIX }}-proxy:${{ needs.build-and-push.outputs.image_tag }}
+        env:
+          IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+        run: |
+          az webapp sitecontainers update \
+            --resource-group "${{ env.RESOURCE_GROUP }}" \
+            --name "${{ env.WEBAPP_NAME }}" \
+            --container-name main \
+            --image "${{ env.IMAGE_PREFIX }}-proxy:${IMAGE_TAG}" \
+            --target-port 80 \
+            --is-main true -o table
+          az webapp restart --resource-group "${{ env.RESOURCE_GROUP }}" --name "${{ env.WEBAPP_NAME }}"
 
       - name: Run Post-Deploy Readiness Check
         if: inputs.run_smoke_check
