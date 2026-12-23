@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import os
 import threading
 import uuid
@@ -17,6 +18,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import create_engine, text
 
 from app.auth.models import User
@@ -36,6 +38,44 @@ MIGRATOR_USER = "erp_migrator"
 MIGRATOR_PASS = "migrator_p6_pw_only_123"
 APP_USER = "erp_app"
 APP_PASS = "app_p6_pw_only_123"
+_SEED_NS = uuid.UUID("72a4b0b9-d7d2-4d38-b55a-7a3548379cb0")
+
+
+def _seed_id(name: str) -> uuid.UUID:
+    return uuid.uuid5(_SEED_NS, name)
+
+
+class _InMemoryStorage:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.objects: dict[str, tuple[bytes, str]] = {}
+
+    def put_object(self, *, key: str, data: bytes, content_type: str) -> None:
+        with self._lock:
+            self.objects[key] = (data, content_type)
+
+    def get_object(self, *, key: str) -> bytes:
+        with self._lock:
+            return self.objects[key][0]
+
+    def delete_object(self, *, key: str) -> None:
+        with self._lock:
+            self.objects.pop(key, None)
+
+    def generate_presigned_get_url(self, *, key: str, expires_in: int) -> str | None:
+        del key, expires_in
+        return None
+
+
+def _make_png() -> bytes:
+    img = Image.new("RGBA", (128, 128), (22, 101, 192, 255))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _make_pdf_stub() -> bytes:
+    return b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n"
 
 
 def _normalize_url(raw_url: str) -> str:
@@ -55,8 +95,10 @@ def _with_credentials(url: str, username: str, password: str) -> str:
 @dataclass
 class Phase6Env:
     client: TestClient
+    admin_url: str
     migrator_url: str
     app_url: str
+    storage: _InMemoryStorage
 
 
 @pytest.fixture(scope="module")
@@ -66,6 +108,7 @@ def p6_env() -> Generator[Phase6Env]:
     os.environ["LOG_JSON"] = "false"
     os.environ["CSRF_PROTECT_COOKIES"] = "false"
 
+    storage = _InMemoryStorage()
     pg = rd = None
     try:
         from testcontainers.postgres import PostgresContainer
@@ -80,6 +123,8 @@ def p6_env() -> Generator[Phase6Env]:
 
         admin_engine = create_engine(admin_url, isolation_level="AUTOCOMMIT")
         with admin_engine.connect() as conn:
+            conn.execute(text("CREATE EXTENSION IF NOT EXISTS pgcrypto;"))
+            conn.execute(text("CREATE EXTENSION IF NOT EXISTS citext;"))
             conn.execute(
                 text(
                     f"""
@@ -120,9 +165,26 @@ def p6_env() -> Generator[Phase6Env]:
         reset_database_state()
         reset_redis_client()
         get_settings.cache_clear()
+
+        import app.business.branding_service as bs_mod
+        import app.business.service as svc_mod
+        import app.business.verification_service as ver_mod
+        import app.core.pdf_engine as pdf_mod
+
+        svc_mod.get_object_storage = lambda: storage  # type: ignore[assignment]
+        bs_mod.get_object_storage = lambda: storage  # type: ignore[assignment]
+        ver_mod.get_object_storage = lambda: storage  # type: ignore[assignment]
+        pdf_mod.get_object_storage = lambda: storage  # type: ignore[assignment]
+
         app = create_app(get_settings())
         with TestClient(app) as client:
-            yield Phase6Env(client=client, migrator_url=migrator_url, app_url=app_url)
+            yield Phase6Env(
+                client=client,
+                admin_url=admin_url,
+                migrator_url=migrator_url,
+                app_url=app_url,
+                storage=storage,
+            )
     finally:
         reset_database_state()
         reset_redis_client()
@@ -135,71 +197,92 @@ def p6_env() -> Generator[Phase6Env]:
 
 def _register_and_activate(env: Phase6Env, email: str, name: str) -> tuple[str, uuid.UUID]:
     c = env.client
+    pw = "StrongPassword!123"
     r = c.post(
         "/api/v1/auth/register",
-        json={"email": email, "full_name": name, "password": "StrongPassword!123"},
+        json={"email": email, "full_name": name, "password": pw},
     )
     assert r.status_code == 201, r.text
-    token = r.json()["access_token"]
+    lg = c.post("/api/v1/auth/login", json={"email": email, "password": pw})
+    assert lg.status_code == 200, lg.text
+    token = lg.json()["access_token"]
+    adm_uid = uuid.UUID(lg.json()["user"]["id"])
     hdr = {"Authorization": f"Bearer {token}"}
 
     # Make user platform admin for self-activation in test
-    eng = create_engine(env.migrator_url)
+    eng = create_engine(env.admin_url)
     with eng.begin() as conn:
         conn.execute(
-            text("UPDATE users SET is_platform_admin = true WHERE email = :e"), {"e": email}
+            text("UPDATE users SET is_platform_admin = true WHERE id = :u"), {"u": adm_uid}
         )
     eng.dispose()
 
-    # Fetch Nepal country + retail industry
-    countries = c.get("/api/v1/onboarding/countries", headers=hdr).json()
-    np_id = next(x["id"] for x in countries if x["iso_code"] == "NP")
-    inds = c.get("/api/v1/onboarding/industries", headers=hdr).json()
-    ind_id = inds[0]["id"]
-
-    draft = c.post(
+    np_id = str(_seed_id("country.NP"))
+    ind_id = str(_seed_id("industry.retail_wholesale"))
+    cr = c.post(
         "/api/v1/onboarding/applications",
-        headers=hdr,
-        json={"country_id": np_id, "industry_id": ind_id, "business_type": "private_limited"},
-    )
-    assert draft.status_code == 201, draft.text
-    tid = uuid.UUID(draft.json()["tenant_id"])
-    app_id = uuid.UUID(draft.json()["id"])
-
-    c.put(
-        "/api/v1/onboarding/business-profile",
         headers=hdr,
         json={
             "legal_name": f"{name} Pvt Ltd",
             "business_type": "private_limited",
             "country_id": np_id,
+            "primary_industry_id": ind_id,
         },
     )
-    c.put(
-        "/api/v1/onboarding/tax-profile",
-        headers=hdr,
-        json={"pan_number": "123456789", "is_vat_registered": True, "vat_number": "123456789"},
-    )
-    c.put(
-        "/api/v1/onboarding/settings",
-        headers=hdr,
-        json={"currency": "NPR", "fiscal_year": "2083/84", "timezone": "Asia/Kathmandu"},
-    )
-    c.post("/api/v1/onboarding/submit", headers=hdr)
+    assert cr.status_code == 201, cr.text
+    app_id = uuid.UUID(cr.json()["id"])
+    tid = uuid.UUID(cr.json()["tenant_id"])
 
-    sf = get_session_factory()
-    with sf() as db:
-        admin_user = db.query(User).filter(User.email == email).one()
-        set_tenant_context(db, tid, user_id=admin_user.id, is_platform_admin=True)
-        reqs = c.get("/api/v1/onboarding/documents", headers=hdr).json()
-        for doc in reqs:
-            approve_document_admin(
-                db, admin_user_id=admin_user.id, document_id=uuid.UUID(doc["id"])
+    upd = c.put(
+        "/api/v1/onboarding/applications/me",
+        headers=hdr,
+        json={
+            "current_step": 6,
+            "business_information": {
+                "legal_name": f"{name} Pvt Ltd",
+                "business_type": "private_limited",
+                "country_id": np_id,
+                "primary_industry_id": ind_id,
+                "industry_ids": [ind_id],
+                "street_address": "New Road",
+            },
+            "tax_information": {
+                "tax_identifier_type": "PAN",
+                "pan_number": "609876543",
+                "is_vat_registered": False,
+            },
+        },
+    )
+    assert upd.status_code == 200, upd.text
+    assert (
+        c.post(
+            "/api/v1/onboarding/logo",
+            headers=hdr,
+            files={"file": ("logo.png", _make_png(), "image/png")},
+        ).status_code
+        == 201
+    )
+    for req in upd.json()["requirements"]:
+        if req["is_required"]:
+            assert (
+                c.post(
+                    "/api/v1/onboarding/documents",
+                    headers=hdr,
+                    data={"document_type": req["document_type"]},
+                    files={"file": ("doc.pdf", _make_pdf_stub(), "application/pdf")},
+                ).status_code
+                == 201
             )
-        approve_and_activate_application(db, admin_user_id=admin_user.id, application_id=app_id)
-        db.commit()
+    sub = c.post("/api/v1/onboarding/applications/me/submit", headers=hdr)
+    assert sub.status_code == 200, sub.text
+    with get_session_factory()() as db:
+        adm = db.get(User, adm_uid)
+        assert adm is not None
+        for d in sub.json()["documents"]:
+            approve_document_admin(db, admin=adm, document_id=uuid.UUID(d["id"]))
+        approve_and_activate_application(db, admin=adm, application_id=app_id, storage=env.storage)
 
-    sw = c.post("/api/v1/auth/switch-tenant", headers=hdr, json={"tenant_id": str(tid)})
+    sw = c.post("/api/v1/tenants/switch", headers=hdr, json={"tenant_id": str(tid)})
     assert sw.status_code == 200, sw.text
     return sw.json()["access_token"], tid
 
