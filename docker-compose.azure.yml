@@ -1,0 +1,84 @@
+# Azure App Service Multi-Container Compose — Universal ERP SaaS
+# Uses managed Azure Database for PostgreSQL 17 Flexible Server and Azure Cache for Redis.
+# Supply all values via Azure App Service -> Configuration -> Application settings
+# (or Azure Key Vault references). NEVER hardcode secrets in this file.
+
+services:
+  frontend:
+    image: ghcr.io/rohito1x/universalerp-frontend:latest
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+      INTERNAL_API_URL: http://backend:8000
+      NEXT_PUBLIC_APP_NAME: ${NEXT_PUBLIC_APP_NAME:-Universal ERP SaaS}
+    depends_on:
+      - backend
+    restart: always
+
+  backend:
+    image: ghcr.io/rohito1x/universalerp-backend:latest
+    expose:
+      - "8000"
+    environment:
+      APP_NAME: ${APP_NAME:-Universal ERP SaaS}
+      ENVIRONMENT: production
+      DEBUG: "false"
+      ENABLE_API_DOCS: "false"
+      ENABLE_HSTS: "true"
+      COOKIE_SECURE: "true"
+      COOKIE_SAMESITE: lax
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_JSON: "true"
+      SECRET_KEY: ${SECRET_KEY}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: ${REDIS_URL}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL}
+      S3_REGION: ${S3_REGION:-ap-south-1}
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      BREVO_API_KEY: ${BREVO_API_KEY}
+      BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL}
+      BREVO_SENDER_NAME: ${BREVO_SENDER_NAME:-Universal ERP SaaS}
+      DEFAULT_COUNTRY_CODE: ${DEFAULT_COUNTRY_CODE:-NP}
+      DEFAULT_CURRENCY_CODE: ${DEFAULT_CURRENCY_CODE:-NPR}
+      DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Asia/Kathmandu}
+    restart: always
+
+  celery-worker:
+    image: ghcr.io/rohito1x/universalerp-backend:latest
+    command:
+      - celery
+      - -A
+      - app.workers.celery_app:celery_app
+      - worker
+      - --loglevel=info
+      - --concurrency=2
+      - -Q
+      - default,health
+    environment:
+      ENVIRONMENT: production
+      SECRET_KEY: ${SECRET_KEY}
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: ${REDIS_URL}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL}
+      S3_REGION: ${S3_REGION:-ap-south-1}
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      BREVO_API_KEY: ${BREVO_API_KEY}
+      BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL}
+      BREVO_SENDER_NAME: ${BREVO_SENDER_NAME:-Universal ERP SaaS}
+    depends_on:
+      - backend
+    restart: always
