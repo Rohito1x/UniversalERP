@@ -97,6 +97,7 @@ class Phase6Env:
     admin_url: str
     migrator_url: str
     app_url: str
+    admin_uid: uuid.UUID
     storage: _InMemoryStorage
 
 
@@ -177,11 +178,28 @@ def p6_env() -> Generator[Phase6Env]:
 
         app = create_app(get_settings())
         with TestClient(app) as client:
+            # Create a separate platform admin user (segregation of duties forbids self-approval)
+            adm_pw = "AdminStrongPassword!123"
+            adm_email = "p6_admin@example.com"
+            r_adm = client.post(
+                "/api/v1/auth/register",
+                json={"email": adm_email, "full_name": "P6 Admin", "password": adm_pw},
+            )
+            assert r_adm.status_code == 201, r_adm.text
+            adm_uid = uuid.UUID(r_adm.json()["id"])
+            eng = create_engine(admin_url)
+            with eng.begin() as conn:
+                conn.execute(
+                    text("UPDATE users SET is_platform_admin = true WHERE id = :u"),
+                    {"u": adm_uid},
+                )
+            eng.dispose()
             yield Phase6Env(
                 client=client,
                 admin_url=admin_url,
                 migrator_url=migrator_url,
                 app_url=app_url,
+                admin_uid=adm_uid,
                 storage=storage,
             )
     finally:
@@ -205,16 +223,7 @@ def _register_and_activate(env: Phase6Env, email: str, name: str) -> tuple[str, 
     lg = c.post("/api/v1/auth/login", json={"email": email, "password": pw})
     assert lg.status_code == 200, lg.text
     token = lg.json()["access_token"]
-    adm_uid = uuid.UUID(lg.json()["user"]["id"])
     hdr = {"Authorization": f"Bearer {token}"}
-
-    # Make user platform admin for self-activation in test
-    eng = create_engine(env.admin_url)
-    with eng.begin() as conn:
-        conn.execute(
-            text("UPDATE users SET is_platform_admin = true WHERE id = :u"), {"u": adm_uid}
-        )
-    eng.dispose()
 
     np_id = str(_seed_id("country.NP"))
     ind_id = str(_seed_id("industry.retail_wholesale"))
@@ -275,7 +284,7 @@ def _register_and_activate(env: Phase6Env, email: str, name: str) -> tuple[str, 
     sub = c.post("/api/v1/onboarding/applications/me/submit", headers=hdr)
     assert sub.status_code == 200, sub.text
     with get_session_factory()() as db:
-        adm = db.get(User, adm_uid)
+        adm = db.get(User, env.admin_uid)
         assert adm is not None
         for d in sub.json()["documents"]:
             approve_document_admin(db, admin=adm, document_id=uuid.UUID(d["id"]))
