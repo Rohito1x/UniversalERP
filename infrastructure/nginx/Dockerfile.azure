@@ -1,0 +1,9 @@
+# Self-contained Nginx reverse proxy image for Azure App Service (no host bind-mounts)
+FROM nginx:1.27-alpine
+
+COPY nginx.conf.azure /etc/nginx/conf.d/default.conf
+
+EXPOSE 80
+
+HEALTHCHECK --interval=15s --timeout=5s --retries=5 \
+  CMD wget -q -O /dev/null http://127.0.0.1/api/v1/health/live || exit 1

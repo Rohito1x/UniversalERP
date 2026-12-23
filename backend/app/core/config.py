@@ -112,6 +112,13 @@ class Settings(BaseSettings):
     clamav_host: str | None = None
     clamav_port: int = Field(default=3310, ge=1, le=65535)
 
+    @field_validator("cookie_domain", "clamav_host", "brevo_sender_email", mode="before")
+    @classmethod
+    def empty_str_to_none(cls, value: str | None) -> str | None:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value.strip() if isinstance(value, str) else value
+
     @field_validator("log_level")
     @classmethod
     def normalize_log_level(cls, value: str) -> str:

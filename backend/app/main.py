@@ -39,8 +39,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title=cfg.app_name,
         version=cfg.app_version,
         description=(
-            "Enterprise Multi-Industry, Multi-Tenant Universal ERP SaaS API. "
-            "Current phase: Phase 1 (Infrastructure & Foundation)."
+            "Enterprise Multi-Industry, Multi-Tenant Universal ERP SaaS API "
+            "(Phases 0-13, Industry Platform Selection & Strict Access Control, Brevo Email OTP)."
         ),
         openapi_url="/api/openapi.json" if cfg.docs_enabled else None,
         docs_url="/api/docs" if cfg.docs_enabled else None,

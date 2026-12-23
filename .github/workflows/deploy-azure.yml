@@ -1,14 +1,17 @@
 # Deploy Universal ERP SaaS to Azure App Service (NamasteInfosys)
-# Builds immutable backend + frontend images, pushes to GHCR, and deploys to Azure
-# via OIDC (recommended) or publish profile. Never commit secrets to Git.
+# Builds immutable proxy + backend + frontend images, pushes to GHCR, optionally runs
+# Alembic migrations via erp_migrator, and deploys immutable sha-<12> tags to Azure
+# via OIDC. Never commit secrets to Git.
 #
 # Required GitHub Repository Secrets:
 #   AZURE_CLIENT_ID        (Entra ID federated app client ID for OIDC)
 #   AZURE_TENANT_ID        (Entra ID tenant ID)
 #   AZURE_SUBSCRIPTION_ID  (76e76b99-fbd2-4735-83a5-e873d6c19736)
+#   MIGRATION_DATABASE_URL (erp_migrator Postgres 17 URL w/ sslmode=require; required when run_migrations=true)
 # Optional GitHub Repository Variables:
 #   AZURE_WEBAPP_NAME      (default: NamasteInfosys)
 #   AZURE_RESOURCE_GROUP   (default: DefaultResourceGroup-CID)
+#   CUSTOM_DOMAIN          (e.g. erp.yourdomain.com from Hostinger DNS; if unset, queries Azure defaultHostName)
 #   BACKEND_INTERNAL_URL   (default: http://backend:8000 for multi-container Compose)
 
 name: Deploy to Azure App Service
@@ -25,6 +28,12 @@ on:
           - multi-container
           - backend-only
           - frontend-only
+          - proxy-only
+      run_migrations:
+        description: "Run Alembic upgrade head before switching traffic (requires MIGRATION_DATABASE_URL secret)"
+        required: false
+        default: true
+        type: boolean
       run_smoke_check:
         description: "Run health check after deployment"
         required: false
@@ -67,7 +76,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build & push backend image
-        if: inputs.target != 'frontend-only'
+        if: inputs.target == 'multi-container' || inputs.target == 'backend-only'
         uses: docker/build-push-action@v6
         with:
           context: ./backend
@@ -80,7 +89,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=backend
 
       - name: Build & push frontend image
-        if: inputs.target != 'backend-only'
+        if: inputs.target == 'multi-container' || inputs.target == 'frontend-only'
         uses: docker/build-push-action@v6
         with:
           context: ./frontend
@@ -94,6 +103,19 @@ jobs:
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
 
+      - name: Build & push Nginx reverse proxy image
+        if: inputs.target == 'multi-container' || inputs.target == 'proxy-only'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./infrastructure/nginx
+          file: ./infrastructure/nginx/Dockerfile.azure
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-proxy:${{ steps.meta.outputs.tag }}
+            ${{ env.IMAGE_PREFIX }}-proxy:latest
+          cache-from: type=gha,scope=proxy
+          cache-to: type=gha,mode=max,scope=proxy
+
   deploy-azure:
     name: Deploy to Azure (${{ inputs.target }})
     needs: build-and-push
@@ -102,6 +124,32 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Run database migrations (erp_migrator)
+        if: inputs.run_migrations && (inputs.target == 'multi-container' || inputs.target == 'backend-only')
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+          IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+        run: |
+          if [ -z "${MIGRATION_DATABASE_URL}" ]; then
+            echo "ERROR: MIGRATION_DATABASE_URL GitHub secret is not set. Add it in Settings -> Secrets -> Actions (or re-run with run_migrations=false only if schema is already at head)."
+            exit 1
+          fi
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker run --rm \
+            -e ENVIRONMENT=staging \
+            -e MIGRATION_DATABASE_URL="${MIGRATION_DATABASE_URL}" \
+            "${{ env.IMAGE_PREFIX }}-backend:${IMAGE_TAG}" \
+            alembic upgrade head
+
+      - name: Render immutable Azure Compose manifest
+        if: inputs.target == 'multi-container'
+        env:
+          IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+        run: |
+          sed "s|\${IMAGE_TAG:-latest}|${IMAGE_TAG}|g" docker-compose.azure.yml > docker-compose.azure.rendered.yml
+          grep -q "${IMAGE_TAG}" docker-compose.azure.rendered.yml
+          echo "Pinned immutable image tag ${IMAGE_TAG} in docker-compose.azure.rendered.yml"
 
       - name: Authenticate to Azure via OIDC
         uses: azure/login@v2
@@ -116,7 +164,7 @@ jobs:
         with:
           app-name: ${{ env.WEBAPP_NAME }}
           multi-container-config-type: compose
-          multi-container-config-file: docker-compose.azure.yml
+          multi-container-config-file: docker-compose.azure.rendered.yml
 
       - name: Deploy Backend-Only Container
         if: inputs.target == 'backend-only'
@@ -132,20 +180,40 @@ jobs:
           app-name: ${{ env.WEBAPP_NAME }}
           images: ${{ env.IMAGE_PREFIX }}-frontend:${{ needs.build-and-push.outputs.image_tag }}
 
+      - name: Deploy Proxy-Only Container
+        if: inputs.target == 'proxy-only'
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ env.WEBAPP_NAME }}
+          images: ${{ env.IMAGE_PREFIX }}-proxy:${{ needs.build-and-push.outputs.image_tag }}
+
       - name: Run Post-Deploy Readiness Check
         if: inputs.run_smoke_check
+        env:
+          CUSTOM_DOMAIN: ${{ vars.CUSTOM_DOMAIN }}
         run: |
-          APP_URL="https://${{ env.WEBAPP_NAME }}.azurewebsites.net"
-          echo "Checking ${APP_URL} ..."
-          for i in $(seq 1 10); do
+          if [ -n "${CUSTOM_DOMAIN}" ]; then
+            HOST="${CUSTOM_DOMAIN#https://}"
+            HOST="${HOST#http://}"
+            HOST="${HOST%%/*}"
+          else
+            HOST="$(az webapp show -g "${{ env.RESOURCE_GROUP }}" -n "${{ env.WEBAPP_NAME }}" --query defaultHostName -o tsv)"
+          fi
+          if [ -z "${HOST}" ]; then
+            echo "ERROR: Could not resolve target hostname for ${WEBAPP_NAME}."
+            exit 1
+          fi
+          APP_URL="https://${HOST}"
+          echo "Checking ${APP_URL}/api/v1/health/ready ..."
+          for i in $(seq 1 12); do
             CODE=$(curl -sS -o /dev/null -w "%{http_code}" "${APP_URL}/api/v1/health/ready" || true)
             if [ "${CODE}" = "200" ]; then
               echo "READY: ${APP_URL}/api/v1/health/ready returned HTTP 200"
               curl -sS "${APP_URL}/api/v1/health/ready"
               exit 0
             fi
-            echo "Attempt ${i}/10 -> HTTP ${CODE}, retrying in 10s..."
+            echo "Attempt ${i}/12 -> HTTP ${CODE}, retrying in 10s..."
             sleep 10
           done
-          echo "Health endpoint did not return HTTP 200 within 100s — check Azure App Service Log stream."
+          echo "Health endpoint did not return HTTP 200 within 120s — check Azure App Service Log stream."
           exit 1

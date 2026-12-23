@@ -1,20 +1,35 @@
-# Production Nginx reverse proxy with TLS termination, HSTS, rate limiting & upload caps
+# Production Nginx reverse proxy template with TLS termination, HSTS, WebSocket KDS,
+# rate limiting & upload caps. Mounted as /etc/nginx/templates/default.conf.template
+# with NGINX_ENVSUBST_FILTER=APP_DOMAIN so only ${APP_DOMAIN} is substituted.
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
 
 limit_req_zone $binary_remote_addr zone=api_limit:10m rate=20r/s;
 limit_req_zone $binary_remote_addr zone=auth_limit:10m rate=5r/s;
 
 server {
     listen 80;
-    server_name _;
-    return 301 https://$host$request_uri;
+    server_name ${APP_DOMAIN};
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
 }
 
 server {
-    listen 443 ssl http2;
-    server_name _;
+    listen 443 ssl;
+    http2 on;
+    server_name ${APP_DOMAIN};
 
-    ssl_certificate     /etc/letsencrypt/live/erp.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/erp.example.com/privkey.pem;
+    ssl_certificate     /etc/letsencrypt/live/${APP_DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${APP_DOMAIN}/privkey.pem;
     ssl_protocols       TLSv1.2 TLSv1.3;
     ssl_ciphers         HIGH:!aNULL:!MD5;
     ssl_prefer_server_ciphers on;
@@ -27,12 +42,29 @@ server {
     add_header X-Frame-Options "DENY" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 
+    # Dedicated WebSocket route for live Restaurant KDS (long-lived connections)
+    location /api/v1/restaurant/ws/ {
+        proxy_pass http://backend:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+
     location /api/v1/auth/ {
         limit_req zone=auth_limit burst=10 nodelay;
         proxy_pass http://backend:8000;
+        proxy_http_version 1.1;
         proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 60s;
     }
 
     location /api/ {
@@ -40,8 +72,9 @@ server {
         proxy_pass http://backend:8000;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
+        proxy_set_header Connection $connection_upgrade;
         proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto https;
         proxy_read_timeout 60s;
@@ -49,7 +82,11 @@ server {
 
     location / {
         proxy_pass http://frontend:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
         proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto https;
     }

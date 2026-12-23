@@ -66,3 +66,14 @@ def test_production_disables_api_docs() -> None:
         secret_key="9f8e7d6c5b4a392817263544536271809a8b7c6d",  # type: ignore[arg-type]
     )
     assert cfg.docs_enabled is False
+
+
+def test_empty_optional_env_strings_normalize_to_none() -> None:
+    cfg = Settings(
+        cookie_domain="",
+        clamav_host="   ",
+        brevo_sender_email="",
+    )
+    assert cfg.cookie_domain is None
+    assert cfg.clamav_host is None
+    assert cfg.brevo_sender_email is None

@@ -1,7 +1,7 @@
 # Project Status — Universal ERP SaaS Platform
 
 **Last Updated:** 2026-12-23  
-**Active Milestone:** Phases 0-13 Complete (Full Platform Implemented & Production-Ready Baseline Verified)
+**Active Milestone:** Phases 0–13 + Industry Platform Selection (`0014`) + Brevo Email OTP (`0015`) Implemented & CI Verified (`3a6bb0d`)
 
 ---
 
@@ -101,28 +101,27 @@
 - **Backend Packages:** `backend/app/subscriptions/{models,payment_adapters,service}.py` (configurable plans, entitlements, trials, billing cycles, separate subscription invoices, HMAC-SHA256 webhook verification shells for eSewa/Khalti/ConnectIPS/Fonepay/Stripe/PayPal, refunds, idempotent usage quotas, custom domains pending DNS+TLS) and `backend/app/admin/{models,service}.py` (Super-Admin Control Center, MRR/ARR revenue analytics, tenant suspend/reactivate without data loss, deletion requests, hashed API keys shown once, feature flags, announcements, platform support tickets, append-only audit logs).
 - **Backend APIs:** `app/api/v1/super_admin.py` (`/api/v1/super-admin/*` using `require_platform_admin` + `set_platform_admin_context()`), `app/api/v1/subscriptions.py` (`/api/v1/subscriptions/*` and `/api/v1/payment-webhooks/{provider}`).
 - **Frontend Pages (Next.js 15.5):** `/super-admin` (isolated control center) and `/billing` (tenant-facing subscription, invoices & custom domain UI) — **45/45 routes** built cleanly.
-- **Production Operations & DR:** `docker-compose.prod.yml` (`PROD_COMPOSE_CONFIG_VALID`), `infrastructure/nginx/nginx.conf.prod`, `.env.production.example`, `scripts/backup_postgres.sh` & `restore_postgres.sh` (live `pg_dump -Fc` verified: `2.0M`, `4,760` TOC entries), `infrastructure/monitoring/{prometheus.yml,alert_rules.yml}`, `.github/workflows/deploy-prod.yml`.
+- **Production Operations & DR:** `docker-compose.prod.yml`, `docker-compose.azure.yml` (with self-contained `proxy` Nginx container for WebSocket KDS + immutable `sha-<12>` tagging), `infrastructure/nginx/{nginx.conf.prod,nginx.conf.azure,Dockerfile.azure}`, `.env.production.example`, `scripts/backup_postgres.sh` & `restore_postgres.sh` (live `pg_dump -Fc` verified: `2.0M`, `4,760` TOC entries), `infrastructure/monitoring/{prometheus.yml,alert_rules.yml}`, `.github/workflows/{deploy-prod.yml,deploy-azure.yml}`, `docs/AZURE_DEPLOYMENT_GUIDE.md` (incl. Hostinger custom domain DNS guide).
 - **Docs created:** `PHASE_13_SAAS_ARCHITECTURE.md`, `PHASE_13_SAAS_API_DOCUMENTATION.md`, `PHASE_13_DR_RUNBOOK.md`, `PRODUCTION_DEPLOYMENT_CHECKLIST.md`.
-- **Latest Verified Metrics:** `0013_saas_admin_subscriptions` (head), **`81 passed`** unit tests, `ruff` **`0` errors**, live PG17 `31/31` Phase 13 `FORCE RLS`, non-admin sees `0` platform rows even with `admin_mode=on`, quota `402` enforced, append-only RLS blocked `UPDATE`/`DELETE`, `0` leftover test tenants, `admin@universalerp.com` intact.
+
+### Post-Phase 13 Additions (Complete)
+- **Industry-Based Platform Selection & Strict Module Access Control (`0014_industry_platforms_rbac`):** Centralized 20-platform registry (`industry_platforms`, `tenant_platform_configurations`, `platform_modules`, `user_platform_access`, `platform_access_audit_logs`, all `FORCE RLS`), 16 backend endpoints (`/api/v1/platforms*`, `/api/v1/auth/my-platforms`, `/api/v1/auth/select-platform`, `/api/v1/auth/switch-platform`, admin endpoints), frontend `/select-platform`, `/settings/platform`, `/admin/platforms`, `PlatformGuard`, and Flutter integration contract (`mobile/README.md`).
+- **Brevo Email OTP Authentication (`0015_brevo_email_otp_auth`):** `email_otp_codes` table (HMAC-SHA256 hashed codes only, expiry/cooldown/attempt caps), 3 API endpoints (`/api/v1/auth/otp/*`), Brevo REST adapter (`backend/app/auth/brevo.py`), and `/auth` Email OTP UI (Sign In, Verify Email, Reset Password). Live Brevo inbox delivery still awaits `BREVO_API_KEY` in runtime env.
+- **Latest Verified Metrics (`3a6bb0d`, CI #13 4/4 GREEN):** Alembic head `0015_brevo_email_otp_auth`, `395` public tables (`380` `ENABLE + FORCE RLS`), **`408`** OpenAPI paths, **`46`** `page.tsx` routes (`48/48` Next.js build routes), **`93`** unit tests, `mypy --strict` (`206` files), `ruff`, and **6/6** PG17+Redis integration suites (foundation + Phases 2–6).
 
 ---
 
 ## Pending Phases
-None — Phases 0-13 baseline is complete. Operator pre-launch checklist items (real TLS certs, vaulted `.env.prod`, external provider credentials, full Linux CI `mypy` / Testcontainers / Playwright E2E) are tracked in `docs/PRODUCTION_DEPLOYMENT_CHECKLIST.md`.
-- Phase 10: Nepal Payment & Tax Integrations
-- Phase 11: Android Application (Flutter / Dart)
-- Phase 12: Security, Performance & QA
-- Phase 13: Production Deployment
+None — Phases 0–13 + `0014` + `0015` are complete. Do not start Phase 14 without explicit authorization.
 
 ---
 
 ## Known Issues & Limitations
-1. **`mypy` host execution:** Blocked locally by Windows Application Control DLL policy; runs in Linux CI.
-2. **Playwright E2E tests:** Not yet executed on this host (Phase 5 frontend verified via strict TypeScript, ESLint, and Next.js production build; backend workflows verified end-to-end against real PG17 + Redis 7).
-3. **Pillow 14 deprecation warning:** `color_engine.py:194` calls `rgba.getdata()` (works on Pillow 11–13).
-4. **Live Docker Compose stack:** PostgreSQL 17 migrated to `0012_bi_warehouse_analytics_ai (head)`; `backend`, `celery-worker`, and `frontend` rebuilt and restarted for Phase 12.
-5. **No live external providers configured:** LLM, 3PL Tracking, E-signature, Email, SMS, WhatsApp, Google Calendar, Outlook, and CAPTCHA use fail-closed / explicit unconfigured adapter interfaces; IRD/CBMS/SSF certification and biometric SDKs remain unbundled.
-6. **Live MinIO smoke test & Playwright/Testcontainers suites:** Not re-run via pytest/Playwright on this Windows host (Phases 8-12 RLS and domain flows were verified directly against live PG17).
+1. **Deployment not live yet:** Azure (`NamasteInfosys`) requires `az login` + provisioned PostgreSQL 17, Redis, private S3/R2 storage, GitHub OIDC secrets + `MIGRATION_DATABASE_URL`, and Hostinger DNS binding (`docs/AZURE_DEPLOYMENT_GUIDE.md`).
+2. **External providers unconfigured:** `BREVO_API_KEY` is still unset locally; payment gateways (eSewa/Khalti/ConnectIPS/Fonepay/Stripe/PayPal), LLM, 3PL, e-signature, SMS/WhatsApp, Google Calendar/Outlook, CAPTCHA, ClamAV, and IRD/CBMS/SSF certification remain unconfigured.
+3. **Test coverage gaps:** Automated CI integration tests currently cover foundation + Phases 2–6 (Phases 7–13, `0014`, and `0015` have unit tests + manual live PG17 checks). No Playwright E2E specs exist yet in `frontend/`.
+4. **`mypy` host execution:** Blocked locally by Windows Application Control DLL policy; runs cleanly in Linux CI.
+5. **Pillow 14 deprecation warning:** `color_engine.py:194` calls `rgba.getdata()` (works on Pillow 11–13).
 
 ## Next Phase
-All planned Phases 0-13 are complete. Ready for operator pre-launch actions in `docs/PRODUCTION_DEPLOYMENT_CHECKLIST.md` or new feature requests.
+Ready for Azure staging deployment, Hostinger custom domain cutover, live `BREVO_API_KEY` verification, and expanding CI integration / Playwright E2E coverage.

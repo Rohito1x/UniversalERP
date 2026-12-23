@@ -118,3 +118,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate docker-compose.yml with .env.example
         run: docker compose --env-file .env.example config -q
+      - name: Validate docker-compose.azure.yml
+        run: docker compose -f docker-compose.azure.yml config -q
+      - name: Validate docker-compose.prod.yml with .env.production.example
+        run: docker compose --env-file .env.production.example -f docker-compose.prod.yml config -q
