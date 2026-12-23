@@ -12,6 +12,7 @@ import {
   apiGetOtpStatus,
   apiRegister,
   apiRequestEmailOtp,
+  apiResetPassword,
   apiVerifyEmail,
   apiVerifyEmailOtp,
   ApiRequestError,
@@ -56,7 +57,11 @@ export default function AuthPage() {
   const [otpStatus, setOtpStatus] = useState<OtpStatus | null>(null);
   const [otpEmail, setOtpEmail] = useState("");
   const [otpCode, setOtpCode] = useState("");
-  const [otpPurpose, setOtpPurpose] = useState<"login" | "verify_email">("login");
+  const [otpPurpose, setOtpPurpose] = useState<"login" | "verify_email" | "password_reset">(
+    "login",
+  );
+  const [otpResetToken, setOtpResetToken] = useState<string | null>(null);
+  const [otpNewPassword, setOtpNewPassword] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [otpBusy, setOtpBusy] = useState(false);
   const [cooldown, setCooldown] = useState(0);
@@ -114,6 +119,19 @@ export default function AuthPage() {
         });
         setSuccessMsg(res.message);
         setOtpCode("");
+      } else if (otpPurpose === "password_reset") {
+        const res = await apiVerifyEmailOtp({
+          email: otpEmail.trim(),
+          code: otpCode.trim(),
+          purpose: "password_reset",
+        });
+        if (res.reset_token) {
+          setOtpResetToken(res.reset_token);
+          setSuccessMsg("OTP verified. Enter your new password below.");
+          setOtpCode("");
+        } else {
+          setErrorMsg("Reset token was not issued.");
+        }
       } else {
         const { tokens, platforms } = await verifyOtpLogin({
           email: otpEmail.trim(),
@@ -147,6 +165,29 @@ export default function AuthPage() {
   const forgotForm = useForm<z.infer<typeof forgotSchema>>({
     resolver: zodResolver(forgotSchema),
   });
+
+  const handleCompleteOtpPasswordReset = async () => {
+    if (!otpResetToken) return;
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    if (otpNewPassword.length < 10) {
+      setErrorMsg("New password must be at least 10 characters.");
+      return;
+    }
+    setOtpBusy(true);
+    try {
+      const res = await apiResetPassword({ token: otpResetToken, new_password: otpNewPassword });
+      setSuccessMsg(`${res.message} You can now sign in.`);
+      setOtpResetToken(null);
+      setOtpNewPassword("");
+      setOtpPurpose("login");
+      setTab("login");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Password reset failed.");
+    } finally {
+      setOtpBusy(false);
+    }
+  };
 
   const handleLogin = loginForm.handleSubmit(async (values) => {
     setErrorMsg(null);
@@ -446,10 +487,13 @@ export default function AuthPage() {
               </div>
             ) : null}
 
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => setOtpPurpose("login")}
+                onClick={() => {
+                  setOtpPurpose("login");
+                  setOtpResetToken(null);
+                }}
                 className={`rounded-md border px-3 py-1 text-xs font-medium ${
                   otpPurpose === "login" ? "border-blue-600 bg-blue-50 text-blue-700" : ""
                 }`}
@@ -458,12 +502,27 @@ export default function AuthPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setOtpPurpose("verify_email")}
+                onClick={() => {
+                  setOtpPurpose("verify_email");
+                  setOtpResetToken(null);
+                }}
                 className={`rounded-md border px-3 py-1 text-xs font-medium ${
                   otpPurpose === "verify_email" ? "border-blue-600 bg-blue-50 text-blue-700" : ""
                 }`}
               >
                 Verify Email
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOtpPurpose("password_reset");
+                  setOtpResetToken(null);
+                }}
+                className={`rounded-md border px-3 py-1 text-xs font-medium ${
+                  otpPurpose === "password_reset" ? "border-blue-600 bg-blue-50 text-blue-700" : ""
+                }`}
+              >
+                Reset Password
               </button>
             </div>
 
@@ -518,8 +577,34 @@ export default function AuthPage() {
                 color: "var(--tenant-primary-foreground)",
               }}
             >
-              {otpPurpose === "verify_email" ? "Verify Email Code" : "Verify & Sign In"}
+              {otpPurpose === "verify_email"
+                ? "Verify Email Code"
+                : otpPurpose === "password_reset"
+                  ? "Verify Reset Code"
+                  : "Verify & Sign In"}
             </button>
+
+            {otpResetToken ? (
+              <div className="space-y-3 rounded-lg border p-3" style={{ borderColor: "var(--tenant-border)" }}>
+                <label className="block text-sm">
+                  <span className="font-medium">New password (min 10 characters)</span>
+                  <input
+                    type="password"
+                    value={otpNewPassword}
+                    onChange={(e) => setOtpNewPassword(e.target.value)}
+                    className="mt-1 w-full rounded-lg border bg-transparent px-3 py-2 text-sm"
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={otpBusy || otpNewPassword.length < 10}
+                  onClick={() => void handleCompleteOtpPasswordReset()}
+                  className="w-full rounded-lg bg-emerald-600 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                >
+                  Save New Password
+                </button>
+              </div>
+            ) : null}
           </div>
         ) : null}
 

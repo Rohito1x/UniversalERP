@@ -109,6 +109,18 @@ export async function apiForgotPassword(email: string): Promise<{ message: strin
   return parseApiResponse<{ message: string }>(res);
 }
 
+export async function apiResetPassword(input: {
+  token: string;
+  new_password: string;
+}): Promise<{ message: string }> {
+  const res = await fetch("/api/v1/auth/reset-password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return parseApiResponse<{ message: string }>(res);
+}
+
 export interface OtpStatus {
   provider: string;
   configured: boolean;
