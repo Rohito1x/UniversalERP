@@ -382,7 +382,8 @@ def test_phase6_accounting_invariants_and_isolation(p6_env: Phase6Env) -> None:
     assert rev.status_code == 200, rev.text
     assert rev.json()["reversal_of_id"] == je_id
 
-    # 5. Customer & effective-dated tax + Invoice issuance + PDF + credit note
+    # 5. Seed Nepal default tax config, create customer, issue invoice + PDF
+    assert c.get("/api/v1/tax/configuration", headers=ha).status_code == 200
     cust = c.post("/api/v1/customers", headers=ha, json={"full_name": "Kathmandu Mart"})
     assert cust.status_code == 201, cust.text
     cust_id = cust.json()["id"]
